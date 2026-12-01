@@ -7,36 +7,90 @@ import {
   PRODUCT_INFO,
   type Difficulty,
 } from '#shared/domain/vocab.ts';
+import azureAppServiceUnavailable from './library/azure-app-service-unavailable-after-deploy.ts';
+import azureBackupDeletedVmRestore from './library/azure-backup-deleted-vm-restore.ts';
+import azureCostBudgetAlertSetup from './library/azure-cost-budget-alert-setup.ts';
 import azureDeploymentFails from './library/azure-deployment-fails-permissions.ts';
+import azureDnsCustomDomain from './library/azure-dns-custom-domain-not-resolving.ts';
+import azureKeyVaultSecretDenied from './library/azure-key-vault-secret-access-denied.ts';
+import azureSqlHighCpuTimeouts from './library/azure-sql-high-cpu-timeouts.ts';
+import azureStorageFirewallDenied from './library/azure-storage-firewall-access-denied.ts';
 import azureUnexpectedCharges from './library/azure-unexpected-charges.ts';
+import azureVmRdpBlocked from './library/azure-vm-rdp-connection-blocked.ts';
 import azureVmUnreachable from './library/azure-vm-unreachable-production.ts';
+import azureVpnSiteToSiteDown from './library/azure-vpn-site-to-site-down.ts';
+import defenderCompromisedMailboxBec from './library/defender-compromised-mailbox-bec-fraud.ts';
 import defenderContractHeld from './library/defender-contract-attachment-held-escalated.ts';
+import defenderDlpFinanceBlocked from './library/defender-dlp-finance-emails-blocked.ts';
 import defenderInvoices from './library/defender-invoices-quarantined.ts';
+import defenderSafeLinksHowto from './library/defender-safe-links-rewriting-howto.ts';
+import defenderPhishingTriage from './library/defender-user-reported-phishing-triage.ts';
 import dynamicsDashboardSlow from './library/dynamics-dashboard-slow-to-load.ts';
+import dynamicsEmailTrackingStopped from './library/dynamics-email-tracking-outlook-stopped.ts';
+import dynamicsExportMissingColumns from './library/dynamics-export-view-missing-columns.ts';
+import dynamicsOrderProcessingOutage from './library/dynamics-order-processing-outage.ts';
 import dynamicsRecords from './library/dynamics-records-not-visible-after-role-change.ts';
+import entraAdminsLockedOutCa from './library/entra-admins-locked-out-ca-policy.ts';
+import entraSignInCheck from './library/entra-cannot-complete-sign-in-check.ts';
+import entraDirectorySyncStopped from './library/entra-directory-sync-stopped-updates.ts';
+import entraGuestPartnerInvite from './library/entra-guest-partner-invite-expired.ts';
 import entraNewHires from './library/entra-new-hires-blocked-sign-in.ts';
 import entraPasswordReset from './library/entra-password-reset-unavailable.ts';
-import entraSignInCheck from './library/entra-cannot-complete-sign-in-check.ts';
+import entraSsoCertificateExpired from './library/entra-sso-certificate-expired-hr-app.ts';
+import exchangeDistributionListExternal from './library/exchange-distribution-list-missing-external-mail.ts';
+import exchangeLegalSearchRequest from './library/exchange-legal-search-request.ts';
 import exchangeMailDelays from './library/exchange-mail-delays-follow-up.ts';
+import exchangeMailboxOnHoldFull from './library/exchange-mailbox-on-hold-full.ts';
+import exchangeOutboundMailBlocked from './library/exchange-outbound-mail-blocked-tenant.ts';
 import exchangePartnerBounced from './library/exchange-partner-email-bounced-follow-up.ts';
-import intuneDevices from './library/intune-devices-not-compliant-closure.ts';
+import exchangeRoomBookingConflicts from './library/exchange-room-booking-conflicts.ts';
+import intuneAutopilotEspStuck from './library/intune-autopilot-esp-stuck-provisioning.ts';
 import intuneEnrolmentFails from './library/intune-company-portal-enrolment-fails.ts';
+import intuneDevices from './library/intune-devices-not-compliant-closure.ts';
+import intuneMobileWorkProfileEmail from './library/intune-mobile-work-profile-email-blocked.ts';
+import intuneRequiredAppNotInstalling from './library/intune-required-app-not-installing.ts';
+import intuneVpnProfileRemoved from './library/intune-vpn-profile-removed-field-fleet.ts';
+import m365AppsCopilotNotShowing from './library/m365-apps-copilot-not-showing.ts';
 import m365AppsExcel from './library/m365-apps-excel-crashes-after-update.ts';
+import m365AppsExcelMacrosBlocked from './library/m365-apps-excel-macros-blocked-finance.ts';
+import m365AppsFinanceAddinStopped from './library/m365-apps-finance-addin-stopped-loading.ts';
+import m365AppsInstallSecondDevice from './library/m365-apps-how-to-install-on-second-device.ts';
 import m365AppsLicence from './library/m365-apps-licence-not-found.ts';
 import onedriveCloudIcons from './library/onedrive-files-show-cloud-icons.ts';
+import onedriveMassFileEncryptionRestore from './library/onedrive-mass-file-encryption-restore.ts';
+import onedriveStorageQuotaFull from './library/onedrive-storage-quota-full.ts';
 import onedriveSync from './library/onedrive-sync-closure.ts';
+import onedriveSyncPausedPath from './library/onedrive-sync-paused-path-characters.ts';
+import outlookCalendarSyncOutage from './library/outlook-calendar-sync-outage-clinic.ts';
 import outlookDelegateCalendar from './library/outlook-delegate-calendar-closure.ts';
 import outlookPasswordPrompts from './library/outlook-keeps-asking-for-password.ts';
+import outlookOutOfOfficeNotSending from './library/outlook-out-of-office-not-sending.ts';
+import outlookSearchMissingRecent from './library/outlook-search-not-finding-recent-emails.ts';
 import outlookSharedMailbox from './library/outlook-shared-mailbox-missing.ts';
+import outlookWontOpenAfterUpdate from './library/outlook-wont-open-after-update.ts';
 import powerAppsConnection from './library/power-apps-connection-error-follow-up.ts';
 import powerAutomate from './library/power-automate-approvals-stopped.ts';
-import sharepointAccess from './library/sharepoint-site-access-escalated.ts';
+import powerPlatformFlowsThrottled from './library/power-platform-critical-flows-throttled.ts';
+import powerPlatformDlpBlocked from './library/power-platform-dlp-connector-blocked.ts';
+import powerPlatformStorageCapacityFull from './library/power-platform-storage-capacity-full.ts';
+import sharepointFolderAccessBroken from './library/sharepoint-folder-access-broken-inheritance.ts';
+import sharepointIntranetSearchMissing from './library/sharepoint-intranet-search-missing-content.ts';
+import sharepointLargeLibraryBlocked from './library/sharepoint-large-library-view-blocked.ts';
+import sharepointRetentionPolicyDeleting from './library/sharepoint-retention-policy-deleting-files.ts';
 import sharepointSharedLink from './library/sharepoint-shared-link-not-opening.ts';
-import teamsChoppyAudio from './library/teams-choppy-audio-on-calls.ts';
+import sharepointAccess from './library/sharepoint-site-access-escalated.ts';
 import teamsExternalMeetings from './library/teams-cannot-join-external-meetings.ts';
+import teamsChannelFilesNotOpening from './library/teams-channel-files-not-opening.ts';
+import teamsChoppyAudio from './library/teams-choppy-audio-on-calls.ts';
 import teamsRecordingMissing from './library/teams-meeting-recording-missing-follow-up.ts';
-import windowsBitlocker from './library/windows-bitlocker-recovery-prompt.ts';
+import teamsPhonePstnOutage from './library/teams-phone-pstn-sales-outage.ts';
+import teamsPresenceStuckAway from './library/teams-presence-stuck-away.ts';
+import teamsScreenSharingBlank from './library/teams-screen-sharing-blank-for-attendees.ts';
 import windowsSlow from './library/windows-11-slow-after-update.ts';
+import windowsBitlocker from './library/windows-bitlocker-recovery-prompt.ts';
+import windowsBootLoopFleetPatch from './library/windows-boot-loop-after-fleet-patch.ts';
+import windowsHelloPinStopped from './library/windows-hello-pin-stopped-working.ts';
+import windowsUpdateFailsRepeatedly from './library/windows-update-fails-repeatedly.ts';
 import windowsWifiDrops from './library/windows-wifi-keeps-dropping.ts';
 import wordDuplicateCopies from './library/word-document-duplicate-copies-escalated.ts';
 
@@ -58,6 +112,26 @@ const LIBRARY_INPUT: unknown[] = [
   intuneEnrolmentFails,
   windowsWifiDrops,
   dynamicsDashboardSlow,
+  teamsPresenceStuckAway,
+  teamsChannelFilesNotOpening,
+  outlookSearchMissingRecent,
+  outlookOutOfOfficeNotSending,
+  exchangeRoomBookingConflicts,
+  exchangeLegalSearchRequest,
+  sharepointFolderAccessBroken,
+  onedriveSyncPausedPath,
+  m365AppsInstallSecondDevice,
+  m365AppsCopilotNotShowing,
+  entraGuestPartnerInvite,
+  intuneRequiredAppNotInstalling,
+  intuneMobileWorkProfileEmail,
+  defenderPhishingTriage,
+  defenderSafeLinksHowto,
+  windowsUpdateFailsRepeatedly,
+  azureVmRdpBlocked,
+  azureCostBudgetAlertSetup,
+  dynamicsExportMissingColumns,
+  powerPlatformDlpBlocked,
   // Standard
   teamsExternalMeetings,
   exchangeMailDelays,
@@ -72,6 +146,26 @@ const LIBRARY_INPUT: unknown[] = [
   outlookDelegateCalendar,
   m365AppsLicence,
   powerAppsConnection,
+  teamsScreenSharingBlank,
+  outlookWontOpenAfterUpdate,
+  exchangeMailboxOnHoldFull,
+  exchangeDistributionListExternal,
+  sharepointIntranetSearchMissing,
+  sharepointLargeLibraryBlocked,
+  onedriveStorageQuotaFull,
+  m365AppsExcelMacrosBlocked,
+  entraSsoCertificateExpired,
+  entraDirectorySyncStopped,
+  intuneAutopilotEspStuck,
+  defenderDlpFinanceBlocked,
+  windowsHelloPinStopped,
+  azureStorageFirewallDenied,
+  azureAppServiceUnavailable,
+  azureKeyVaultSecretDenied,
+  azureBackupDeletedVmRestore,
+  azureDnsCustomDomain,
+  dynamicsEmailTrackingStopped,
+  powerPlatformStorageCapacityFull,
   // Challenge
   sharepointAccess,
   entraNewHires,
@@ -81,6 +175,20 @@ const LIBRARY_INPUT: unknown[] = [
   entraSignInCheck,
   defenderContractHeld,
   wordDuplicateCopies,
+  teamsPhonePstnOutage,
+  outlookCalendarSyncOutage,
+  exchangeOutboundMailBlocked,
+  sharepointRetentionPolicyDeleting,
+  onedriveMassFileEncryptionRestore,
+  m365AppsFinanceAddinStopped,
+  entraAdminsLockedOutCa,
+  intuneVpnProfileRemoved,
+  defenderCompromisedMailboxBec,
+  windowsBootLoopFleetPatch,
+  azureSqlHighCpuTimeouts,
+  azureVpnSiteToSiteDown,
+  dynamicsOrderProcessingOutage,
+  powerPlatformFlowsThrottled,
 ];
 
 export interface LoadedScenarios {
