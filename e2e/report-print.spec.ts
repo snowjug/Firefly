@@ -352,7 +352,8 @@ test.describe('the printed report', () => {
     const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
     expect(pages, 'a report is more than a page').toBeGreaterThanOrEqual(3);
     // Everything is open on paper, so a report is long; it is not allowed to sprawl. This call, with a
-    // curveball, prints as twelve A4 sheets (the call without one as eleven, a dismissive one as nine).
-    expect(pages, 'and not a sprawl').toBeLessThanOrEqual(13);
+    // curveball, prints as thirteen A4 sheets here and fifteen on the CI runner, whose fonts are wider.
+    // (The outcome and tunnel-vision sections are on paper too; before them it was twelve here.)
+    expect(pages, 'and not a sprawl').toBeLessThanOrEqual(16);
   });
 });
