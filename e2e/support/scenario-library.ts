@@ -195,8 +195,12 @@ export function cardOrder(scenarios: readonly LibraryScenario[] = libraryScenari
   );
 }
 
-/** A product and a difficulty that no scenario has both of, so that choosing the two leaves no card. */
-export function emptyFilter(): { product: string; difficulty: Difficulty } {
+/**
+ * A product and a difficulty that no scenario has both of, so that choosing the two leaves no card.
+ * A library with a scenario at every difficulty for every product has no such pair, and then this is
+ * undefined: the empty screen is covered by the gallery's unit tests (ScenarioWorkspace.test.tsx).
+ */
+export function emptyFilter(): { product: string; difficulty: Difficulty } | undefined {
   const scenarios = libraryScenarios();
   for (const product of PRODUCT_IDS) {
     for (const difficulty of DIFFICULTIES) {
@@ -205,9 +209,7 @@ export function emptyFilter(): { product: string; difficulty: Difficulty } {
       }
     }
   }
-  throw new Error(
-    'Every product has a scenario at every difficulty: no filter leaves the list empty.',
-  );
+  return undefined;
 }
 
 /**

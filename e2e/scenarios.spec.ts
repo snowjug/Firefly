@@ -377,6 +377,13 @@ test.describe('choose a scenario', () => {
   test('a filter that leaves nothing says so, and Clear filters is there', async ({ page }) => {
     // A product and a difficulty that no scenario has both of: which pair it is depends on the library.
     const empty = emptyFilter();
+    if (!empty) {
+      test.skip(
+        true,
+        'Every product has a scenario at every difficulty, so no filter leaves the list empty.',
+      );
+      return;
+    }
     await page.goto(`/scenarios?f_product=${empty.product}&f_difficulty=${empty.difficulty}`);
     await expect(page.getByRole('heading', { level: 2, name: 'No scenarios match' })).toBeVisible();
     await expect(count(page)).toHaveText(countText(0));

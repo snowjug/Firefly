@@ -274,12 +274,16 @@ for (const viewport of VIEWPORTS) {
       await check(page, testInfo, 'scenarios filtered by product', PUBLIC);
 
       // A product and a difficulty that no scenario has both of (which pair is the library's to say).
+      // A library with a scenario at every difficulty for every product has none: there is then no
+      // empty list to scan, and the gallery's unit tests cover that screen.
       const empty = emptyFilter();
-      await page.goto(`/scenarios?f_product=${empty.product}&f_difficulty=${empty.difficulty}`);
-      await expect(
-        page.getByRole('heading', { level: 2, name: 'No scenarios match' }),
-      ).toBeVisible();
-      await check(page, testInfo, 'no scenario matches the filters', PUBLIC);
+      if (empty) {
+        await page.goto(`/scenarios?f_product=${empty.product}&f_difficulty=${empty.difficulty}`);
+        await expect(
+          page.getByRole('heading', { level: 2, name: 'No scenarios match' }),
+        ).toBeVisible();
+        await check(page, testInfo, 'no scenario matches the filters', PUBLIC);
+      }
 
       await page.goto(`/scenarios?scenario=${RETIRED}`);
       await expect(
