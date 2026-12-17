@@ -49,8 +49,10 @@ const NARROW: FixtureName[] = [
   'guided-hints',
   'guided-tips-hidden',
   'guided-customer-speaking',
+  'guided-outcome-agreed',
   'end-ready-to-close',
   'end-ready-to-close-loading',
+  'end-ready-to-close-next-step',
 ];
 
 describe('axe, at the narrow layout (one column, controls in a dock, the case in a sheet)', () => {

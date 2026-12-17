@@ -10,6 +10,7 @@ import { analyseTurn, engineerNameOf, recordCommitment, type TurnAnalysis } from
 import {
   closeKindOf,
   OFFER_HELP,
+  pendingFixAfter,
   planReply,
   revealText,
   type Flavour,
@@ -46,6 +47,17 @@ export interface CustomerGenerationContext {
   effectiveTurn: number;
   /** Stage expectations the engineer met for the first time in this turn. */
   stageMetNow: string[];
+  /**
+   * The call has already reached an outcome (a fix the customer confirmed, or a next step they
+   * accepted). The customer raises nothing new from here: no curveball, no ask for an owner, a time
+   * or an update, no new belief. They still answer what the engineer says.
+   */
+  settled: boolean;
+  /**
+   * The outcome was the fix itself: the customer has said it worked, so there is nothing left to
+   * wait for and the call closes on thanks rather than on "I'll wait for your update".
+   */
+  resolved: boolean;
   rng: Rng;
   history: TranscriptTurn[]; // the conversation so far, including this trainee turn
   traineeText: string;
@@ -93,6 +105,10 @@ export interface ProcessTurnArgs {
   generate: (ctx: CustomerGenerationContext) => Promise<CustomerGeneration>;
   /** Whether a model or the rules described the turn: cues only gate answers in rules mode. */
   matching?: MatchingMode;
+  /** The call had reached an outcome before this turn (see `CustomerGenerationContext.settled`). */
+  settled?: boolean;
+  /** That outcome was a confirmed fix (see `CustomerGenerationContext.resolved`). */
+  resolved?: boolean;
 }
 
 export interface ProcessTurnResult {
@@ -191,6 +207,8 @@ const NEUTRAL_REPLY = 'Okay.';
 
 export async function processTraineeTurn(args: ProcessTurnArgs): Promise<ProcessTurnResult> {
   const { scenario, runtime, traineeText, turnIndex, history } = args;
+  const settled = args.settled === true;
+  const resolved = settled && args.resolved === true;
   const traineeTurnNumber = runtime.traineeTurns + 1;
   const effectiveTurn = Math.max(1, traineeTurnNumber - runtime.greetingTurns);
   const rng = rngFor(scenario.config.seed, traineeTurnNumber);
@@ -258,6 +276,7 @@ export async function processTraineeTurn(args: ProcessTurnArgs): Promise<Process
     effectiveTurn,
     discovery: discoveryMap,
     closing: closeKindOf(classification, analysis),
+    settled,
   });
 
   const customer = { ...curveball.customer };
@@ -332,6 +351,8 @@ export async function processTraineeTurn(args: ProcessTurnArgs): Promise<Process
     traineeTurnNumber,
     effectiveTurn,
     stageMetNow: stateResult.stageMet,
+    settled,
+    resolved,
     rng,
     history: [...history, { index: turnIndex, role: 'trainee', text: traineeText }],
     traineeText,
@@ -466,6 +487,9 @@ export async function processTraineeTurn(args: ProcessTurnArgs): Promise<Process
       runtime.opening === 'awaiting-engineer' && analysis.greetingOnly
         ? runtime.greetingTurns + 1
         : runtime.greetingTurns,
+    // A fix the customer was asked about has been answered; one they were not is waiting for the
+    // engineer to ask.
+    pendingFix: pendingFixAfter(ctx),
   };
 
   return {

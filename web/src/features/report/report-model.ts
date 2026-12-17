@@ -7,7 +7,7 @@ import type {
   ImprovementItem,
 } from '#shared/domain/report.ts';
 import { DIMENSION_IDS, FACT_WEIGHT } from '#shared/domain/vocab.ts';
-import { clampWords, plainUnexpectedTurn } from './copy.ts';
+import { clampWords, plainUnexpectedTurn, pluralise } from './copy.ts';
 import {
   customerReplyTo,
   isVerifiedQuote,
@@ -15,6 +15,8 @@ import {
   type EvidenceTurn,
   type TurnLookup,
 } from './evidence-model.ts';
+import { hasOutcome, OUTCOME_ID } from './outcome-model.ts';
+import { hasTunnelVision, TUNNEL_VISION_ID } from './tunnel-vision-model.ts';
 
 // Small decisions about the report's data, kept out of the components so they can be tested.
 
@@ -63,6 +65,29 @@ export function skillRows(report: CoachingReport, turns: TurnLookup): SkillRow[]
 /** True when the report should say it rests on limited evidence. */
 export function restsOnLimitedEvidence(report: CoachingReport): boolean {
   return report.completion.evidence !== 'sufficient' || report.completion.status === 'ended-early';
+}
+
+/**
+ * The note under the summary for a call that rests on limited evidence: the report's own, or when it
+ * has none, one that fits the call. A short call that reached its outcome is a successful call, judged
+ * on what it showed, and is never told it was short of evidence.
+ */
+export function limitedEvidenceNote(report: CoachingReport): string {
+  if (report.completion.note) return report.completion.note;
+  return report.outcome && report.outcome.status !== 'unresolved'
+    ? 'This call reached its outcome quickly, so it is judged on what it showed.'
+    : 'This call was short, so the coaching rests on limited evidence.';
+}
+
+/**
+ * What the overall practice signal is the average of: the six skills, or only those the call gave
+ * evidence for, said in words ("six skills", "3 skills that had evidence"). A report that does not
+ * say how many were scored averaged all six.
+ */
+export function signalBasis(report: CoachingReport): string {
+  const scored = report.summary.scoredSkills;
+  if (scored === undefined || scored < 1 || scored >= DIMENSION_IDS.length) return 'six skills';
+  return `${pluralise(scored, 'skill')} that had evidence`;
 }
 
 /**
@@ -202,8 +227,9 @@ export interface SectionItem {
 }
 
 /**
- * The parts of the report, in page order. A part with nothing behind it is not listed: CARE for a
- * report saved before it was read from the call, and the call journey when no moment can be shown.
+ * The parts of the report, in page order. A part with nothing behind it is not listed: the outcome
+ * and the CARE review for a report saved before they were read from the call, tunnel vision when none
+ * was found, and the call journey when no moment can be shown.
  */
 export function reportSections(
   report: CoachingReport,
@@ -212,11 +238,13 @@ export function reportSections(
   const { timeline = true } = options;
   return [
     { id: 'summary', label: 'Summary' },
+    ...(hasOutcome(report) ? [{ id: OUTCOME_ID, label: 'Outcome' }] : []),
     ...(timeline ? [{ id: 'journey', label: 'Call journey' }] : []),
     { id: 'scores', label: 'Scores' },
     ...(report.care ? [{ id: 'care', label: 'CARE review' }] : []),
     { id: 'experience', label: 'Customer experience' },
     { id: 'discovery', label: 'Discovery review' },
+    ...(hasTunnelVision(report) ? [{ id: TUNNEL_VISION_ID, label: 'Tunnel vision' }] : []),
     { id: 'strengths', label: 'Strengths' },
     { id: 'improvements', label: 'Improvement opportunities' },
     { id: 'next-practice', label: 'Next practice' },

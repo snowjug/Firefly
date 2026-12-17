@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeProblem } from '../call/problems.ts';
 import type { CallSnapshot } from '../call/contract.ts';
-import { clock, traineeTurnCount } from './call-model.ts';
+import { clock, SHORT_CALL_TURNS, traineeTurnCount } from './call-model.ts';
 import { closingCheckLoader, FIXTURES } from './call-fixtures.ts';
 import { clearViewport, renderCall, WIDTH } from './test-utils.tsx';
 
@@ -61,6 +61,33 @@ describe('the question', () => {
     cleanup();
     renderCall('end-confirm');
     expect(inQuestion().queryByText(/limited evidence/)).toBeNull();
+  });
+
+  it('counts a short call that reached its outcome as a successful call: no note about limited evidence', () => {
+    renderCall('end-confirm-short-resolved');
+    expect(inQuestion().queryByText(/limited evidence/)).toBeNull();
+    // The same few messages with an agreed next step are the same.
+    cleanup();
+    const { snapshot } = FIXTURES['end-confirm-short'];
+    renderCall(
+      { ...snapshot, progress: { outcome: 'agreed-next-step', closed: false } },
+      { initialUi: { endOpen: true } },
+    );
+    expect(traineeTurnCount(snapshot.turns)).toBeLessThan(SHORT_CALL_TURNS);
+    expect(inQuestion().queryByText(/limited evidence/)).toBeNull();
+  });
+
+  it('keeps the note for a short call that has not reached one, and for a server that does not say', () => {
+    const { snapshot } = FIXTURES['end-confirm-short'];
+    renderCall(
+      { ...snapshot, progress: { outcome: 'unresolved', closed: false } },
+      { initialUi: { endOpen: true } },
+    );
+    expect(inQuestion().getByText(/rests on limited evidence/)).toBeInTheDocument();
+    cleanup();
+    expect(snapshot.progress).toBeNull();
+    renderCall('end-confirm-short');
+    expect(inQuestion().getByText(/rests on limited evidence/)).toBeInTheDocument();
   });
 
   it('warns when the last message never reached the server, so the review will not have it', () => {
@@ -282,6 +309,37 @@ describe('in Guided practice: Ready to close?', () => {
     const list = await inReady().findByRole('list', { name: 'Closing check' });
     expect(within(list).getAllByText('Done')).toHaveLength(4);
     expect(within(list).queryByText('Not yet')).toBeNull();
+  });
+
+  it('shows what a fix needs in the same dialog, from a server that reads it: the evidence, two groups, where it stands', async () => {
+    renderCall('end-ready-to-close-next-step');
+    const list = await inReady().findByRole('list', { name: 'Closing check' });
+    expect([...list.querySelectorAll('.cw-close__row')].map((row) => row.textContent)).toEqual([
+      'Evidence points to a causeDone',
+      'Plan statedDone',
+      'Owner statedDone',
+      'Update time statedDone',
+      'Customer agreement confirmedDone',
+      'Action takenNot yet',
+      'Result checkedNot yet',
+      'Customer confirmed it worksNot yet',
+    ]);
+    expect(within(list).getByRole('list', { name: 'Agreed next step' })).toBeInTheDocument();
+    expect(within(list).getByRole('list', { name: 'Fix' })).toBeInTheDocument();
+    expect(inReady().getByText('Where it stands: Agreed next step')).toBeInTheDocument();
+    // Nothing else about the dialog changes: the facts and both buttons, available at once.
+    expect(inReady().getByText('Call length')).toBeInTheDocument();
+    expect(inReady().getByRole('button', { name: 'Continue call' })).toBeInTheDocument();
+    expect(inReady().getByRole('button', { name: 'End and review' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+  });
+
+  it('says Not agreed yet, quietly, when the call has not got there', async () => {
+    renderCall('end-ready-to-close-not-agreed');
+    await inReady().findByRole('list', { name: 'Closing check' });
+    expect(inReady().getByText('Where it stands: Not agreed yet')).toBeInTheDocument();
+    expect(inReady().queryByRole('alert')).toBeNull();
   });
 
   it('keeps "End the call?" and asks for no check in Assessment practice', async () => {

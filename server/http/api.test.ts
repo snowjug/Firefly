@@ -660,6 +660,13 @@ describe('the closing check', () => {
       sessionId: session.id,
       traineeTurns: 0,
       checks: { plan: false, owner: false, updateTime: false, agreement: false },
+      resolution: {
+        criticalChecks: false,
+        action: false,
+        verification: false,
+        confirmation: false,
+      },
+      progress: { outcome: 'unresolved', closed: false },
     });
 
     await say(client, session.id, 'Hello, this is Sam from Microsoft support. How can I help?');
@@ -669,13 +676,26 @@ describe('the closing check', () => {
     expect(stated.body.checks).toMatchObject({ plan: true, owner: true, updateTime: true });
     expect(typeof stated.body.checks.agreement).toBe('boolean');
     // Exactly the contract: no quotes, no wording, no scenario, no hint, no score.
-    expect(Object.keys(stated.body).sort()).toEqual(['checks', 'sessionId', 'traineeTurns']);
+    expect(Object.keys(stated.body).sort()).toEqual([
+      'checks',
+      'progress',
+      'resolution',
+      'sessionId',
+      'traineeTurns',
+    ]);
     expect(Object.keys(stated.body.checks).sort()).toEqual([
       'agreement',
       'owner',
       'plan',
       'updateTime',
     ]);
+    expect(Object.keys(stated.body.resolution).sort()).toEqual([
+      'action',
+      'confirmation',
+      'criticalChecks',
+      'verification',
+    ]);
+    expect(Object.keys(stated.body.progress).sort()).toEqual(['closed', 'outcome']);
     expect(JSON.stringify(stated.body)).not.toMatch(/own this|3 PM|Marcus|mailbox|score|hidden/i);
   });
 

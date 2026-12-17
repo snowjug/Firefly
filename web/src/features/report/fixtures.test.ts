@@ -34,6 +34,10 @@ function quotesOf(report: CoachingReport): { where: string; turn: number; quote:
     for (const b of principle.behaviours)
       for (const e of b.evidence) add(`behaviour ${b.id}`, e.turnIndex, e.quote);
   }
+  for (const c of [...(report.outcome?.resolved ?? []), ...(report.outcome?.agreed ?? [])]) {
+    for (const e of c.evidence) add(`outcome ${c.id}`, e.turnIndex, e.quote);
+  }
+  for (const e of report.tunnelVision?.followed ?? []) add('tunnel vision', e.turnIndex, e.quote);
   return found;
 }
 
@@ -54,6 +58,17 @@ describe('the fixtures are valid reports', () => {
     expect(old.cbcf).toBeUndefined();
     expect(old.journey.milestones).toBeUndefined();
     expect(CoachingReportSchema.safeParse(old).success).toBe(true);
+  });
+
+  it('an older report is also one that never read how the call ended or the skills it scored', () => {
+    const old = asVersion1(CALLS.resolved.report);
+    expect(old.outcome).toBeUndefined();
+    expect(old.tunnelVision).toBeUndefined();
+    expect(old.summary.scoredSkills).toBeUndefined();
+    expect(CoachingReportSchema.safeParse(old).success).toBe(true);
+    const tunnel = asVersion1(CALLS.tunnel.report);
+    expect(tunnel.tunnelVision).toBeUndefined();
+    expect(CoachingReportSchema.safeParse(tunnel).success).toBe(true);
   });
 
   it('every version 2 report carries care, cbcf and milestones; the legacy call carries none', () => {
@@ -168,6 +183,105 @@ describe('the fixtures cover what the page has to show', () => {
     expect(CALLS.voice.session.turns.some((t) => t.inputMode === 'voice')).toBe(true);
     expect(CALLS.strong.session.turns.some((t) => t.inputMode === 'voice')).toBe(false);
     expect(CALLS.long.session.turns.length).toBeGreaterThanOrEqual(60);
+  });
+
+  it('a report that reached each outcome: resolved, an agreed next step and unresolved, each with both checklists', () => {
+    const statuses = (['resolved', 'agreed', 'unresolved', 'tunnel'] as const).map(
+      (name) => CALLS[name].report.outcome?.status,
+    );
+    expect(statuses).toEqual(['resolved', 'agreed-next-step', 'unresolved', 'unresolved']);
+    for (const name of ['resolved', 'agreed', 'unresolved', 'tunnel'] as const) {
+      const outcome = CALLS[name].report.outcome;
+      expect(
+        outcome?.resolved.map((c) => c.id),
+        name,
+      ).toEqual(['direction', 'action', 'verification', 'confirmation']);
+      expect(
+        outcome?.agreed.map((c) => c.id),
+        name,
+      ).toEqual(['direction', 'next-action', 'owner', 'follow-up', 'accepted']);
+    }
+    // A resolution has nothing left missing; the others say what was.
+    expect(CALLS.resolved.report.outcome?.missing).toEqual([]);
+    expect(CALLS.agreed.report.outcome?.missing.length).toBeGreaterThan(0);
+    expect(CALLS.unresolved.report.outcome?.missing.length).toBeGreaterThan(0);
+  });
+
+  it('the steps of each outcome agree with its status, and the customer turns they name are the customer’s', () => {
+    const resolved = CALLS.resolved.report.outcome;
+    expect(resolved?.resolved.every((c) => c.met)).toBe(true);
+    const agreed = CALLS.agreed.report.outcome;
+    expect(agreed?.agreed.every((c) => c.met)).toBe(true);
+    expect(agreed?.resolved.find((c) => c.id === 'verification')?.met).toBe(false);
+    const unresolved = CALLS.unresolved.report.outcome;
+    expect(unresolved?.agreed.find((c) => c.id === 'direction')?.met).toBe(false);
+    for (const name of ['resolved', 'agreed', 'unresolved', 'tunnel'] as const) {
+      const { session, report } = CALLS[name];
+      const turns = new Map(session.turns.map((t) => [t.index, t] as const));
+      const steps = [...(report.outcome?.resolved ?? []), ...(report.outcome?.agreed ?? [])];
+      for (const step of steps) {
+        if (step.customerTurn !== null) {
+          expect(turns.get(step.customerTurn)?.role, `${name} ${step.id}`).toBe('customer');
+        }
+      }
+    }
+  });
+
+  it('a short successful call: completed, judged on what it showed, and some skills left out of the signal', () => {
+    const { report } = CALLS.resolved;
+    expect(report.completion.status).toBe('completed');
+    expect(report.completion.traineeTurns).toBeLessThan(6);
+    expect(report.completion.note).not.toMatch(/ended early|limited evidence/i);
+    expect(report.outcome?.status).toBe('resolved');
+    const left = report.dimensions.filter((d) => d.sufficiency === 'insufficient');
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.every((d) => d.evidence.length === 0)).toBe(true);
+    const scored = report.dimensions.filter((d) => d.sufficiency !== 'insufficient');
+    expect(report.summary.scoredSkills).toBe(scored.length);
+    expect(report.summary.scoredSkills).toBeLessThan(6);
+    const mean = scored.reduce((sum, d) => sum + d.score, 0) / scored.length;
+    expect(report.summary.overallScore).toBe(Math.round(mean * 10) / 10);
+  });
+
+  it('a report with tunnel vision: the explanation followed in the trainee’s turns, and the customer turns that doubted it', () => {
+    const { session, report } = CALLS.tunnel;
+    const found = report.tunnelVision;
+    expect(found?.followed.length).toBeGreaterThan(1);
+    expect(found?.basis).toBe('contradicted');
+    const turns = new Map(session.turns.map((t) => [t.index, t] as const));
+    for (const index of found?.customerTurns ?? []) {
+      expect(turns.get(index)?.role).toBe('customer');
+      // What they said is about the very thing the trainee kept coming back to.
+      expect(turns.get(index)?.text).toMatch(new RegExp(found?.topic ?? '', 'i'));
+    }
+    const turnsOf = found?.followed.map((e) => e.turnIndex) ?? [];
+    expect([...turnsOf].sort((a, b) => a - b)).toEqual(turnsOf);
+    // The alternatives are things the call never found.
+    const never = new Set(
+      report.discovery.results.filter((r) => r.status === 'missed').map((r) => r.factId),
+    );
+    for (const alternative of found?.alternatives ?? []) {
+      expect(never.has(alternative.factId), alternative.factId).toBe(true);
+    }
+  });
+
+  it('only the new calls read how they ended: every older call has no outcome and no tunnel vision', () => {
+    for (const name of [
+      'strong',
+      'weak',
+      'short',
+      'curveball',
+      'legacy',
+      'voice',
+      'long',
+    ] as const) {
+      expect(CALLS[name].report.outcome, name).toBeUndefined();
+      expect(CALLS[name].report.tunnelVision, name).toBeUndefined();
+      expect(CALLS[name].report.summary.scoredSkills, name).toBeUndefined();
+    }
+    for (const name of ['resolved', 'agreed', 'unresolved'] as const) {
+      expect(CALLS[name].report.tunnelVision ?? null, name).toBeNull();
+    }
   });
 
   it('markers sit on the trainee turns of a finished call and are gone while it is being evaluated', () => {

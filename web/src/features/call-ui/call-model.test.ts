@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { PublicStateDTO } from '#shared/domain/api.ts';
+import type { CallProgressDTO, PublicStateDTO } from '#shared/domain/api.ts';
 import { wordCount } from '#shared/domain/scenario.ts';
-import { TEMPERATURE_BANDS, type TemperatureBandId } from '#shared/domain/vocab.ts';
+import {
+  TEMPERATURE_BANDS,
+  type CallOutcome,
+  type TemperatureBandId,
+} from '#shared/domain/vocab.ts';
 import {
   CALL_STAGES,
+  type CallPhase,
   type CallProblem,
+  type CallStage,
   type CallStatePoint,
   type CallTurn,
 } from '../call/contract.ts';
@@ -14,6 +20,7 @@ import { VOICE_STATE_TEXT } from '../voice/states.ts';
 import {
   adviceIsLong,
   briefPathFor,
+  canEndForCustomer,
   captionWords,
   clock,
   clockSince,
@@ -24,11 +31,14 @@ import {
   describeConnection,
   describeControls,
   describeCustomerState,
+  describeOutcomeCue,
   describePresence,
   describeStatus,
   describeTrace,
   isEndFailure,
   latestCustomerTurn,
+  OUTCOME_CUE_LINE,
+  outcomeReached,
   preferredLanguage,
   providerDescription,
   recoveryOptions,
@@ -1253,5 +1263,123 @@ describe('the speech language and the provider', () => {
     expect(providerDescription({ demo: false, label: 'Azure OpenAI (gpt-4o)' })).toBe(
       'Live model: Azure OpenAI (gpt-4o)',
     );
+  });
+});
+
+describe('where the call stands', () => {
+  const at = (outcome: CallOutcome, closed = false): CallProgressDTO => ({ outcome, closed });
+
+  it('has an outcome when the issue is resolved or a next step is agreed, and not otherwise', () => {
+    expect(outcomeReached(at('resolved'))).toBe(true);
+    expect(outcomeReached(at('agreed-next-step'))).toBe(true);
+    expect(outcomeReached(at('unresolved'))).toBe(false);
+    expect(outcomeReached(null)).toBe(false);
+    expect(outcomeReached(undefined)).toBe(false);
+  });
+
+  it('cues Guided practice once there is an outcome: its name in words, and one short line', () => {
+    expect(describeOutcomeCue(at('agreed-next-step'), true)).toEqual({
+      outcome: 'agreed-next-step',
+      title: 'Outcome reached: Agreed next step',
+    });
+    expect(describeOutcomeCue(at('resolved'), true)?.title).toBe('Outcome reached: Resolved');
+    expect(OUTCOME_CUE_LINE).toBe('You can wrap up and end the call, or keep going.');
+    expect(wordCount(OUTCOME_CUE_LINE)).toBeLessThanOrEqual(12);
+  });
+
+  it('says nothing before an outcome, in Assessment practice, or when the server does not say', () => {
+    expect(describeOutcomeCue(at('unresolved'), true)).toBeNull();
+    expect(describeOutcomeCue(at('resolved'), false)).toBeNull();
+    expect(describeOutcomeCue(at('agreed-next-step'), false)).toBeNull();
+    expect(describeOutcomeCue(null, true)).toBeNull();
+    expect(describeOutcomeCue(undefined, true)).toBeNull();
+  });
+
+  it('never talks of a score, a count or a mark', () => {
+    for (const outcome of ['resolved', 'agreed-next-step'] as const) {
+      const cue = describeOutcomeCue(at(outcome), true);
+      expect(`${cue?.title} ${OUTCOME_CUE_LINE}`).not.toMatch(/\bscore\b|\bpoints?\b|\d/i);
+    }
+  });
+});
+
+describe('ending the call because the customer closed it', () => {
+  const settled = {
+    progress: { outcome: 'agreed-next-step', closed: true },
+    phase: 'ready-for-next-turn',
+    stage: 'ready',
+    dialogOpen: false,
+    blocked: false,
+  } as const satisfies Parameters<typeof canEndForCustomer>[0];
+
+  it('may end a live call once the customer has closed it and everything has settled', () => {
+    expect(canEndForCustomer(settled)).toBe(true);
+    expect(canEndForCustomer({ ...settled, phase: 'listening', stage: 'listening' })).toBe(true);
+    expect(canEndForCustomer({ ...settled, stage: 'muted' })).toBe(true);
+    expect(canEndForCustomer({ ...settled, stage: 'paused' })).toBe(true);
+  });
+
+  it('never ends a call the customer has not closed, whatever the outcome', () => {
+    expect(
+      canEndForCustomer({ ...settled, progress: { outcome: 'resolved', closed: false } }),
+    ).toBe(false);
+    expect(
+      canEndForCustomer({ ...settled, progress: { outcome: 'unresolved', closed: false } }),
+    ).toBe(false);
+    expect(canEndForCustomer({ ...settled, progress: null })).toBe(false);
+  });
+
+  it.each([
+    'customer-speaking',
+    'processing',
+    'transcribing',
+    'endpointing',
+    'retrying',
+    'offline',
+  ] as const)(
+    'waits for the %s stage, so the customer is never cut off and no message is lost',
+    (stage) => {
+      expect(canEndForCustomer({ ...settled, stage })).toBe(false);
+    },
+  );
+
+  it('waits under a pause too, when the reply that was paused is still to be heard', () => {
+    for (const phase of ['processing', 'transcribing', 'customer-speaking'] as const) {
+      expect(canEndForCustomer({ ...settled, phase, stage: 'paused' }), phase).toBe(false);
+    }
+  });
+
+  it('leaves a call alone that is not live, is already ending, has a dialog open or is blocked', () => {
+    for (const phase of ['idle', 'requesting-microphone', 'ending', 'completed'] as const) {
+      expect(canEndForCustomer({ ...settled, phase }), phase).toBe(false);
+    }
+    expect(canEndForCustomer({ ...settled, dialogOpen: true })).toBe(false);
+    expect(canEndForCustomer({ ...settled, blocked: true })).toBe(false);
+  });
+
+  it('decides for every stage of the call, and ends nothing that is only being set up or closed', () => {
+    const allowed = new Set<CallStage>(['ready', 'listening', 'paused', 'muted']);
+    const phaseOf: Record<CallStage, CallPhase> = {
+      idle: 'idle',
+      'mic-permission': 'requesting-microphone',
+      ready: 'ready-for-next-turn',
+      listening: 'listening',
+      endpointing: 'listening',
+      transcribing: 'transcribing',
+      processing: 'processing',
+      'customer-speaking': 'customer-speaking',
+      paused: 'ready-for-next-turn',
+      muted: 'ready-for-next-turn',
+      retrying: 'processing',
+      offline: 'ready-for-next-turn',
+      ending: 'ending',
+      evaluating: 'ending',
+      completed: 'completed',
+    };
+    for (const stage of CALL_STAGES) {
+      expect(canEndForCustomer({ ...settled, stage, phase: phaseOf[stage] }), stage).toBe(
+        allowed.has(stage),
+      );
+    }
   });
 });

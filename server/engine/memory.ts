@@ -4,6 +4,7 @@ import {
   AFFIRMS,
   ANYTHING_ELSE,
   ASKS_CUSTOMER_SIDE,
+  ASKS_RESULT,
   ASKS_TO_CHECK,
   asksIfThatIsAll,
   BASICS,
@@ -17,6 +18,7 @@ import {
   isUnverifiedPromise,
   NEXT_STEPS_VAGUE,
   OFFERS_INTERIM,
+  OWN_FIX,
   OWNERSHIP_ACTION,
   OWNERSHIP_CLEAR,
   OWNERSHIP_VAGUE,
@@ -107,6 +109,13 @@ export interface TurnAnalysis {
   /** The engineer said what is going on, or offered a way to carry on in the meantime. */
   explains: boolean;
   offersInterim: boolean;
+  /**
+   * The engineer gave the customer something to try, or says they did something themselves to put it
+   * right (an instruction, or "I've unlocked the account"). Looking into it and calling back are not.
+   */
+  givesFix: boolean;
+  /** The engineer asks whether it works now ("Is it working now?", "Does that fix it?"). */
+  asksResult: boolean;
   /** The content words of what the engineer asked, to tell a repeat from a follow-up. */
   words: string[];
 }
@@ -553,6 +562,8 @@ export function analyseTurn(args: AnalyseArgs): TurnAnalysis {
     basics: BASICS.test(lower),
     explains: EXPLAINS_SITUATION.test(lower),
     offersInterim: OFFERS_INTERIM.test(lower),
+    givesFix: c.troubleshooting || OWN_FIX.test(lower),
+    asksResult: ASKS_RESULT.test(lower),
     words: questionWords(questionSentences(sentences).join(' ')),
   };
 }

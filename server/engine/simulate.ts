@@ -26,7 +26,16 @@ export interface Simulation {
   events: StateEvent[];
 }
 
-export async function simulate(scenario: EffectiveScenario, lines: string[]): Promise<Simulation> {
+export async function simulate(
+  scenario: EffectiveScenario,
+  lines: string[],
+  options: {
+    /** Whether the call counts as settled before each trainee turn (by its number, from 1). */
+    settled?: (traineeTurn: number) => boolean;
+    /** Whether that outcome is a confirmed fix, so nothing is left to wait for. */
+    resolved?: (traineeTurn: number) => boolean;
+  } = {},
+): Promise<Simulation> {
   let runtime = createInitialRuntime(scenario);
   const opening = openingMessage(scenario);
   const transcript: TranscriptTurn[] = [{ index: 1, role: 'customer', text: opening }];
@@ -44,6 +53,8 @@ export async function simulate(scenario: EffectiveScenario, lines: string[]): Pr
       history: transcript,
       classify,
       generate: mockGenerate,
+      ...(options.settled ? { settled: options.settled(turns.length + 1) } : {}),
+      ...(options.resolved ? { resolved: options.resolved(turns.length + 1) } : {}),
     });
     runtime = result.runtime;
     transcript.push({ index: turnIndex, role: 'trainee', text: line });

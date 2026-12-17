@@ -51,6 +51,7 @@ export function createInitialRuntime(scenario: EffectiveScenario): EngineRuntime
     assumptionsCorrected: [],
     misunderstandings: [],
     lastToldIds: [],
+    pendingFix: null,
   };
 }
 

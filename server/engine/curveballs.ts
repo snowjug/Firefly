@@ -24,6 +24,8 @@ export interface CurveballTurnInput {
   discovery: DiscoveryMap; // including anything revealed this turn
   /** How the engineer is ending the call on this turn, if they are (see `closeKindOf`). */
   closing: CloseKind | null;
+  /** The call has reached its outcome: nothing new is raised from here (see the pipeline). */
+  settled?: boolean;
 }
 
 export interface CurveballTurnResult {
@@ -117,6 +119,8 @@ function pickCurveball(input: CurveballTurnInput): CurveballDefinition | null {
   if (runtime.lastCurveballTurn > 0 && traineeTurnNumber - runtime.lastCurveballTurn < 3)
     return null;
   if (c.wrapsUp || c.injectionAttempt) return null;
+  // A call that has reached its outcome is not reopened with a new problem.
+  if (input.settled) return null;
   // The call is not reopened on the turn the engineer ends it, nor after the customer has said
   // that is everything.
   if (input.closing !== null || isClosing(input)) return null;
@@ -187,7 +191,7 @@ export function processCurveball(input: CurveballTurnInput): CurveballTurnResult
         },
       ]);
       const def = scenario.curveballs.find((d) => d.type === type);
-      if (def?.followUp && !runtime.curveballFollowUpGiven) followUp = def;
+      if (def?.followUp && !runtime.curveballFollowUpGiven && !input.settled) followUp = def;
     }
   }
 

@@ -27,6 +27,7 @@ import {
   DIMENSION_IDS,
   FACT_WEIGHT,
   temperatureBand,
+  type CallOutcome,
   type Difficulty,
   type DimensionId,
 } from '#shared/domain/vocab.ts';
@@ -341,6 +342,21 @@ const RANK: Record<Sufficiency, number> = { sufficient: 2, limited: 1, insuffici
 export const worseOf = (a: Sufficiency, b: Sufficiency): Sufficiency =>
   RANK[a] <= RANK[b] ? a : b;
 
+/**
+ * How firmly a skill can be judged once the call has reached an outcome. A call that got there is not
+ * short of evidence for being brief, so what it did show is at least "limited" however few turns it
+ * took; and a skill it gave no quote for is not scored at all, rather than scored on nothing.
+ */
+export function outcomeSufficiency(
+  base: Sufficiency,
+  reached: boolean,
+  backedByEvidence: boolean,
+): Sufficiency {
+  if (!reached) return base;
+  if (!backedByEvidence) return 'insufficient';
+  return RANK[base] >= RANK.limited ? base : 'limited';
+}
+
 /** How firmly one dimension can be judged from this transcript. */
 export function dimensionSufficiency(call: CallView, id: DimensionId): Sufficiency {
   const level = evidenceLevel(call.turns.length);
@@ -392,15 +408,27 @@ export function hurtfulTurns(call: CallView): TraineeTurn[] {
   return call.turns.filter((t) => hurt.has(t.index));
 }
 
-export function buildCompletion(call: CallView): CoachingReport['completion'] {
+export function buildCompletion(
+  call: CallView,
+  outcome: CallOutcome = 'unresolved',
+): CoachingReport['completion'] {
   const n = call.turns.length;
-  const evidence = evidenceLevel(n);
-  const early = call.input.endedEarly;
+  // A call that reached its outcome is judged on that, not on how many messages it took: it is never
+  // "ended early", and a short one is not short of evidence for what it showed.
+  const reached = outcome !== 'unresolved' && n > 0;
+  const level = evidenceLevel(n);
+  const evidence = reached && level === 'insufficient' ? 'limited' : level;
+  const early = call.input.endedEarly && !reached;
   const turns = plural(n, 'trainee turn');
   const more = 'More turns would give firmer coaching.';
   let note: string | null = null;
   if (n === 0) {
     note = 'The call ended before any trainee turn was recorded, so there is nothing to evaluate.';
+  } else if (reached) {
+    note =
+      evidence === 'sufficient'
+        ? null
+        : `This call reached its outcome in ${turns}, so it is judged on what it showed. Skills it gave no evidence for are left out of the practice signal.`;
   } else if (early && evidence === 'insufficient') {
     note = `The call ended early, after only ${turns}. This report reflects only what was said, so it is a first look rather than a full evaluation. ${more}`;
   } else if (early && evidence === 'limited') {
@@ -420,9 +448,14 @@ export function buildCompletion(call: CallView): CoachingReport['completion'] {
   };
 }
 
-export function overallScore(scores: Scores, evidence: Sufficiency): number | null {
-  if (evidence === 'insufficient') return null;
-  const mean = DIMENSION_IDS.reduce((sum, id) => sum + scores[id], 0) / DIMENSION_IDS.length;
+export function overallScore(
+  scores: Scores,
+  evidence: Sufficiency,
+  /** The skills the call gave evidence for. Left out, all six. */
+  scored: readonly DimensionId[] = DIMENSION_IDS,
+): number | null {
+  if (evidence === 'insufficient' || scored.length === 0) return null;
+  const mean = scored.reduce((sum, id) => sum + scores[id], 0) / scored.length;
   return Math.round(mean * 10) / 10;
 }
 
@@ -808,14 +841,18 @@ export function phraseContext(call: CallView, turnIndex = Number.MAX_SAFE_INTEGE
 // ---------------------------------------------------------------------------------------
 // What to practise next
 
-export function lowestDimension(scores: Scores, focus: DimensionId[]): DimensionId {
+export function lowestDimension(
+  scores: Scores,
+  focus: DimensionId[],
+  /** The skills the call gave evidence for. Left out, all six. */
+  scored: readonly DimensionId[] = DIMENSION_IDS,
+): DimensionId {
   const rank = (d: DimensionId) => {
     const i = focus.indexOf(d);
     return i === -1 ? focus.length + DIMENSION_IDS.indexOf(d) : i;
   };
-  return [...DIMENSION_IDS].sort(
-    (a, b) => scores[a] - scores[b] || rank(a) - rank(b),
-  )[0] as DimensionId;
+  const among = scored.length > 0 ? scored : DIMENSION_IDS;
+  return [...among].sort((a, b) => scores[a] - scores[b] || rank(a) - rank(b))[0] as DimensionId;
 }
 
 export function nextDifficulty(current: Difficulty, overall: number | null): Difficulty {
@@ -850,9 +887,11 @@ export function buildNextPractice(
   overall: number | null,
   discovery: CoachingReport['discovery'],
   override?: { dimension: DimensionId; recommendation: string },
+  /** The skills the call gave evidence for. Left out, all six. */
+  scored?: readonly DimensionId[],
 ): CoachingReport['nextPractice'] {
   const { scenario } = call;
-  const dimension = override?.dimension ?? lowestDimension(scores, scenario.coachingFocus);
+  const dimension = override?.dimension ?? lowestDimension(scores, scenario.coachingFocus, scored);
   const missed = discovery.results
     .filter((r) => r.status !== 'discovered' && r.importance !== 'helpful')
     .sort((a, b) => FACT_WEIGHT[b.importance] - FACT_WEIGHT[a.importance])[0];

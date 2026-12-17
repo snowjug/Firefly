@@ -140,6 +140,10 @@ describe.each(scenarios.map((s) => [s.scenarioId, s] as const))('%s', (_id, scen
       expect(report.journey.milestones).toHaveLength(6);
       expect(report.cbcf?.status).toBe('awaiting-authoritative-source');
       expectQuotesVerified(report, input);
+      // Every call carries how it ended, and neither of these is tunnel vision: a plain good call
+      // and a plain poor one name no explanation to keep to.
+      expect(report.outcome?.status).toBeDefined();
+      expect(report.tunnelVision ?? null).toBeNull();
     }
   });
 

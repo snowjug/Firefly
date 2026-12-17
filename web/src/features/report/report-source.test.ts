@@ -51,17 +51,19 @@ function declarations(sheet: string): { property: string; value: string; within:
 }
 
 describe('the report\u2019s stylesheets', () => {
-  it('are the ten this feature owns, one for each part of the page', () => {
+  it('are the twelve this feature owns, one for each part of the page', () => {
     expect([...STYLESHEETS].sort()).toEqual([
       'coaching.css',
       'journey-chart.css',
       'journey.css',
+      'outcome.css',
       'report.css',
       'scores.css',
       'states.css',
       'summary.css',
       'timeline.css',
       'transcript.css',
+      'tunnel.css',
       'wording.css',
     ]);
   });

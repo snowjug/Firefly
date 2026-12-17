@@ -1,4 +1,4 @@
-import type { PublicStateDTO, SessionDTO } from '#shared/domain/api.ts';
+import type { CallProgressDTO, PublicStateDTO, SessionDTO } from '#shared/domain/api.ts';
 import type {
   InputMode,
   SpeechCapabilitiesDTO,
@@ -236,6 +236,14 @@ export interface CallSnapshot {
   customerState: PublicStateDTO | null;
   /** The customer's mood after every exchange, for the small temperature trace. */
   stateHistory: CallStatePoint[];
+  /**
+   * Where the call stands, as the server last said it: when the session loaded, then with every
+   * reply. `outcome` is read from what happened in the call, never from how long it was, and
+   * `closed` means the outcome has been reached and the customer has closed the call, which the
+   * screen then ends for the trainee. Null until the server says, and for a server that never does;
+   * a reply that leaves it out keeps the last answer.
+   */
+  progress: CallProgressDTO | null;
 
   problem: CallProblem | null;
   /**

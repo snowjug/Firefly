@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TurnClassification } from '#shared/domain/classification.ts';
 import type {
+  CallProgressDTO,
   ClosingCheckDTO,
   CreateSessionRequest,
   EndSessionRequest,
@@ -33,6 +34,7 @@ import { createInitialRuntime, openingMessage, publicState } from '../engine/ses
 import type { EvaluationInput, TranscriptTurn } from '../engine/types.ts';
 import { RUBRIC_VERSION } from '../engine/types.ts';
 import { closingCheck } from '../evaluator/closingCheck.ts';
+import { readForModel } from '../evaluator/outcome.ts';
 import { AppError, badRequest, conflict, isAbortError, notFound } from '../errors.ts';
 import type { FailureHooks } from '../hooks.ts';
 import { shortId, type Logger } from '../log.ts';
@@ -249,8 +251,9 @@ export class SessionService {
 
   /**
    * A neutral look at an active call, for the moment the trainee presses End call: yes or no for a
-   * plan, an owner, an update time and the customer's agreement, and how many turns they have taken.
-   * Rules only, no model, nothing stored, so asking again changes nothing.
+   * plan, an owner, an update time and the customer's agreement, what a fix needs on top of that, and
+   * where the call stands. It also says how many turns they have taken. Rules only, no model, nothing
+   * stored, so asking again changes nothing.
    */
   getClosingCheck(profileId: string, id: string): ClosingCheckDTO {
     const row = this.deps.repo.getSession(id, profileId);
@@ -262,8 +265,18 @@ export class SessionService {
         'This call has ended, so there is nothing left to check.',
       );
     }
-    const { traineeTurns, checks } = closingCheck(this.buildEvaluationInput(row));
-    return { sessionId: row.id, traineeTurns, checks };
+    const { traineeTurns, checks, resolution, outcome, closed } = closingCheck(this.baseInput(row));
+    return { sessionId: row.id, traineeTurns, checks, resolution, progress: { outcome, closed } };
+  }
+
+  /**
+   * Where an active call stands, read from what has been said (see `closingCheck`). With `beforeTurn`,
+   * as it stood before that turn of the conversation: what the customer is told is "settled" is
+   * judged on what had happened before the engineer spoke.
+   */
+  private progressOf(session: SessionRow, beforeTurn?: number): CallProgressDTO {
+    const { outcome, closed } = closingCheck(this.baseInput(session, beforeTurn));
+    return { outcome, closed };
   }
 
   /**
@@ -333,7 +346,7 @@ export class SessionService {
       // A resend of an already-answered message returns the stored answer without reprocessing.
       if (existing) {
         const reply = turns.find((t) => t.idx === existing.idx + 1 && t.role === 'customer');
-        if (reply) return this.responseFor(session, existing, reply, []);
+        if (reply) return this.responseFor(session, existing, reply, [], this.progressOf(session));
       } else {
         const last = turns[turns.length - 1];
         if (last && last.role === 'trainee') {
@@ -381,6 +394,11 @@ export class SessionService {
         .filter((t) => t.idx < trainee.idx)
         .map((t) => ({ index: t.idx, role: t.role, text: t.text }));
       const stored = trainee.classification as TurnClassification;
+      // Once the call has reached an outcome (a fix the customer confirmed, a next step they
+      // accepted) the customer raises nothing new. That is judged on what had happened before this
+      // turn, by the same reading the closing check gives the call screen.
+      const outcome = this.progressOf(session, trainee.idx).outcome;
+      const settled = outcome !== 'unresolved';
 
       let result;
       try {
@@ -390,6 +408,8 @@ export class SessionService {
           traineeText: trainee.text,
           turnIndex: trainee.idx,
           history,
+          settled,
+          resolved: outcome === 'resolved',
           classify: () => Promise.resolve(stored),
           // A model reads the question itself, so the cues that stand in for that in demo mode are
           // not applied to its judgement.
@@ -441,7 +461,7 @@ export class SessionService {
         ...(result.customerRepaired.length > 0 ? { repaired: result.customerRepaired } : {}),
       });
       const updated = { ...session, runtime: result.runtime };
-      return this.responseFor(updated, trainee, reply, redactions);
+      return this.responseFor(updated, trainee, reply, redactions, this.progressOf(updated));
     } finally {
       this.busy.delete(sessionId);
     }
@@ -486,6 +506,7 @@ export class SessionService {
     trainee: TurnRow,
     reply: TurnRow,
     redactions: string[],
+    progress: CallProgressDTO,
   ): SendMessageResponse {
     return {
       traineeTurn: this.turnDTO(trainee),
@@ -493,6 +514,7 @@ export class SessionService {
       state: publicState(session.runtime),
       redactions: redactions as SendMessageResponse['redactions'],
       turnsRemaining: Math.max(0, LIMITS.maxTraineeTurns - session.runtime.traineeTurns),
+      progress,
     };
   }
 
@@ -578,7 +600,9 @@ export class SessionService {
       let report: CoachingReport;
       let meta: { kind: string; name: string; version: string };
       if (provider.evaluateDraft) {
-        const draft = await provider.evaluateDraft(input);
+        // A model writes the coaching, so it is told how the call ended and whether one idea took
+        // over, as the rules read them: its words must agree with the report that is saved.
+        const draft = await provider.evaluateDraft({ ...input, outcome: readForModel(input) });
         const merged = evaluators.mergeModelDraft(draft, input, {
           name: 'Firefly model evaluator',
           version: provider.prompts.evaluator,
@@ -646,9 +670,28 @@ export class SessionService {
     }
   }
 
+  /**
+   * What the evaluator is given for a finished call. "Ended early" means a short call that stopped
+   * before any wrap-up and before it had reached an outcome: a call that got somewhere is never
+   * early, however few messages it took.
+   */
   buildEvaluationInput(session: SessionRow): EvaluationInput {
+    const input = this.baseInput(session);
+    return input.endedEarly && closingCheck(input).outcome !== 'unresolved'
+      ? { ...input, endedEarly: false }
+      : input;
+  }
+
+  /**
+   * The call as the evaluator reads it. With `beforeTurn`, only what came before that turn of the
+   * conversation (its stored classifications included): the call as it stood when the engineer was
+   * about to speak.
+   */
+  private baseInput(session: SessionRow, beforeTurn?: number): EvaluationInput {
     const { repo, library } = this.deps;
-    const turns = repo.getTurns(session.id);
+    const turns = repo
+      .getTurns(session.id)
+      .filter((t) => beforeTurn === undefined || t.idx < beforeTurn);
     const transcript: TranscriptTurn[] = turns.map((t) => ({
       index: t.idx,
       role: t.role,
@@ -718,7 +761,9 @@ export class SessionService {
     const turns = repo.getTurns(row.id);
     const events = row.status === 'completed' ? repo.getStateEvents(row.id) : [];
     const stored = row.status === 'completed' ? repo.getEvaluation(row.id)?.report : null;
-    return toSessionDTO(row, turns, events, stored);
+    const dto = toSessionDTO(row, turns, events, stored);
+    // Where an active call stands, so a page that reloads it knows, as it would after any message.
+    return row.status === 'active' ? { ...dto, progress: this.progressOf(row) } : dto;
   }
 
   /** Wait for any running evaluation (used by tests). */

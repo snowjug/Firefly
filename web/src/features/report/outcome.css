@@ -1,0 +1,168 @@
+/* The outcome of the call: how it ended as one calm badge and a sentence, then two short checklists
+   (what it takes to resolve the issue, what it takes to agree a next step), each step a row with its
+   word and an icon, and what stood in the way as a plain list. Never red, never a grade: a step that
+   is not reached is quiet, and the edge of a step that is done is only a second cue beside its icon and
+   word. Tokens only. */
+
+.rp-outcome__head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.rp-outcome__summary {
+  max-inline-size: var(--read-max);
+  text-wrap: pretty;
+}
+/* Said once, for a call that is not resolved: a good direction is not a fix. */
+.rp-outcome__reminder {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  max-inline-size: var(--read-max);
+  color: var(--fg-2);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
+.rp-outcome__reminder .ff-icon {
+  flex: none;
+  margin-block-start: 1px;
+}
+
+/* The two checklists sit side by side when the section has the room, and one above the other when not. */
+.rp-outcome__groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-5) var(--sp-6);
+  align-items: start;
+}
+@container (min-width: 48rem) {
+  .rp-outcome__groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.rp-outcome__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.rp-outcome__titles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-0h) var(--sp-3);
+}
+.rp-outcome__count {
+  color: var(--fg-2);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
+
+.rp-crits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--stroke-w) solid var(--stroke-2);
+  border-radius: var(--r-xl);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+.rp-crit + .rp-crit {
+  border-block-start: var(--stroke-w) solid var(--stroke-2);
+}
+.rp-crit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  min-inline-size: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border-inline-start: 3px solid transparent;
+}
+.rp-crit--met {
+  border-inline-start-color: var(--status-success-fg);
+}
+/* The step and its badge on one line, the badge below it when the line is too narrow for both. */
+.rp-crit__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  align-self: stretch;
+}
+.rp-crit__label {
+  min-inline-size: 0;
+  font-weight: var(--fw-semibold);
+}
+.rp-crit__note {
+  max-inline-size: var(--read-max);
+  color: var(--fg-2);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
+.rp-crit__toggle {
+  align-self: stretch;
+  min-inline-size: 0;
+}
+.rp-crit__proof {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+  padding-block-start: var(--sp-1);
+}
+
+/* What stood in the way: a plain list. */
+.rp-outcome__missing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-inline-size: var(--read-max);
+}
+.rp-outcome__missing-list {
+  margin: 0;
+  padding-inline-start: var(--sp-5);
+  list-style: disc;
+}
+.rp-outcome__missing-list li + li {
+  margin-block-start: var(--sp-1);
+}
+
+@media (forced-colors: active) {
+  .rp-crits {
+    border-color: CanvasText;
+  }
+  .rp-crit + .rp-crit {
+    border-color: CanvasText;
+  }
+  .rp-crit--met {
+    border-inline-start-color: Highlight;
+  }
+}
+
+@media print {
+  .rp-crits {
+    overflow: visible;
+  }
+  /* A step is kept whole, with its words; the buttons that open things mean nothing on paper. */
+  .rp-crit,
+  .rp-outcome__head {
+    break-inside: avoid;
+  }
+  .rp-outcome__titles {
+    break-after: avoid;
+  }
+  .rp-crit__toggle .ff-disclosure__button {
+    display: none;
+  }
+  .rp-crit .ff-disclosure__panel {
+    padding-inline: 0;
+  }
+  /* Side by side on paper too, as on a wide screen. */
+  .rp-outcome__groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

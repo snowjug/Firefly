@@ -22,6 +22,7 @@ import {
   capScore,
   dimensionSufficiency,
   discoverySentence,
+  outcomeSufficiency,
   overallScore,
   phraseContext,
   plural,
@@ -34,6 +35,9 @@ import {
   type Sufficiency,
   type TraineeTurn,
 } from './parts.ts';
+import { readCall } from './closingCheck.ts';
+import { buildOutcome } from './outcome.ts';
+import { detectTunnelVision } from './tunnelVision.ts';
 import { withoutRawMoodNumbers } from './mood.ts';
 import { withoutCbcfMentions } from './cbcf-mapping.ts';
 import { conformReport } from './conform.ts';
@@ -233,7 +237,13 @@ export function mergeModelDraft(
   const call = buildCallView(input);
   const warnings: string[] = [];
   const drafted = pickDimensions(draft);
-  const completion = buildCompletion(call);
+  // How the call ended is read from the transcript, never from the model. A call that reached an
+  // outcome is judged on it however few turns it took. A short one is not short of evidence for being
+  // brief, and a skill it gave no evidence for is left out of the signal.
+  const reading = readCall(input);
+  const reached = reading.outcome !== 'unresolved' && call.turns.length > 0;
+  const completion = buildCompletion(call, reading.outcome);
+  const sparse = reached && completion.evidence !== 'sufficient';
   const discovery = buildDiscovery(call);
 
   const clean = (text: unknown, max: number, what: string, fallback = ''): string => {
@@ -266,7 +276,7 @@ export function mergeModelDraft(
       );
     }
 
-    const baseline = dimensionSufficiency(call, id);
+    const baseline = outcomeSufficiency(dimensionSufficiency(call, id), sparse, kept.length > 0);
     let sufficiency = isSufficiency(d.sufficiency) ? worseOf(d.sufficiency, baseline) : baseline;
     if ((d.evidence?.length ?? 0) > 0 && kept.length === 0 && sufficiency === 'sufficient') {
       sufficiency = 'limited';
@@ -288,6 +298,9 @@ export function mergeModelDraft(
     };
   });
   const scores = Object.fromEntries(dimensions.map((d) => [d.id, d.score])) as Scores;
+  const scored = sparse
+    ? dimensions.filter((d) => d.sufficiency !== 'insufficient').map((d) => d.id)
+    : undefined;
 
   const strengths: StrengthItem[] = [];
   for (const s of draft.strengths ?? []) {
@@ -369,7 +382,7 @@ export function mergeModelDraft(
     });
   }
 
-  const overall = overallScore(scores, completion.evidence);
+  const overall = overallScore(scores, completion.evidence, scored);
   // CARE, the milestones and the CBCF status are read from the transcript by the rubric layer, for
   // every report. A model never decides them, so nothing it wrote can change them.
   const rubric = assessRubric(call, discovery);
@@ -389,7 +402,7 @@ export function mergeModelDraft(
     'The summary',
     `${discoverySentence(discovery, call.scenario)}.`,
   );
-  if (completion.evidence !== 'sufficient') {
+  if (completion.evidence !== 'sufficient' && !reached) {
     // The note that the call was too short to judge has to survive the word budget, which keeps
     // whole sentences from the front. So the model's summary is cut to leave room for it, and
     // whether the model already said so is judged on the words that will be kept.
@@ -417,11 +430,16 @@ export function mergeModelDraft(
     summary: {
       overall: summary,
       overallScore: overall,
+      ...(scored && scored.length > 0 && scored.length < DIMENSION_IDS.length
+        ? { scoredSkills: scored.length }
+        : {}),
       coachingFocus: [...new Set(input.scenario.coachingFocus)],
     },
     dimensions,
     care: rubric.care,
     cbcf: rubric.cbcf,
+    outcome: buildOutcome(reading),
+    tunnelVision: detectTunnelVision(call, rubric.assessment.context),
     strengths,
     improvements,
     discovery,
@@ -433,6 +451,7 @@ export function mergeModelDraft(
       overall,
       discovery,
       keep && isDimension(wanted) ? { dimension: wanted, recommendation } : undefined,
+      scored,
     ),
     trainingNote: trainingNote(meta.name),
   };

@@ -1,15 +1,22 @@
 import { useEffect, useRef } from 'react';
-import type { ClosingCheckDTO } from '#shared/domain/api.ts';
+import type { CallProgressDTO, ClosingCheckDTO } from '#shared/domain/api.ts';
 import {
   Avatar,
   Button,
   Dialog,
   MessageBar,
   ProgressBar,
+  useAnnouncer,
   VisuallyHidden,
 } from '../../design/index.ts';
 import type { CallProblem } from '../call/contract.ts';
-import { clock, isEndFailure, SHORT_CALL_TURNS } from './call-model.ts';
+import {
+  clock,
+  CUSTOMER_CLOSED_SENTENCE,
+  isEndFailure,
+  outcomeReached,
+  SHORT_CALL_TURNS,
+} from './call-model.ts';
 import { ClosingCheck } from './ClosingCheck.tsx';
 import { Recovery } from './Recovery.tsx';
 import './dialogs.css';
@@ -32,6 +39,16 @@ export interface EndCallDialogProps {
   unsaved: boolean;
   /** The problem an attempt to end the call left (ending failed, or the browser was offline), if any. */
   problem: CallProblem | null;
+  /**
+   * Where the call stands. A call that has reached an outcome is not a short call, however few
+   * messages it took, so the note about limited evidence is only for one that has not.
+   */
+  progress?: CallProgressDTO | null;
+  /**
+   * The customer closed the call and the screen is ending it: the call-ended moment says so once, to
+   * a screen reader, through the dialog's own live region (the page behind a modal dialog is silent).
+   */
+  closedByCustomer?: boolean;
   /**
    * A way to leave a call that has nothing to report (no message was ever sent). Offered only when
    * ending failed for that reason; the page decides what leaving means.
@@ -61,7 +78,8 @@ export interface EndCallDialogProps {
  * moment). A failure is explained inside it, with Retry. A call with no message in it has no report:
  * the way out is to carry on or to leave without one. In guided practice the dialog is "Ready to
  * close?" and shows what the call has covered; that look never waits for anything, never disables a
- * button and never blocks ending.
+ * button and never blocks ending. A short call is only said to rest on limited evidence while it has
+ * not reached an outcome: a quick call that did is a successful call.
  */
 export function EndCallDialog({
   open,
@@ -74,6 +92,8 @@ export function EndCallDialog({
   stateLabel,
   unsaved,
   problem,
+  progress,
+  closedByCustomer = false,
   onDiscard,
   discarding = false,
   guided = false,
@@ -113,6 +133,7 @@ export function EndCallDialog({
           </span>
         }
       >
+        {closedByCustomer ? <Said text={CUSTOMER_CLOSED_SENTENCE} /> : null}
         <div className="cw-ended">
           <span className="cw-ended__ring">
             <Avatar name={customerName} size="lg" />
@@ -130,7 +151,7 @@ export function EndCallDialog({
     );
   }
 
-  const short = traineeTurns < SHORT_CALL_TURNS;
+  const short = traineeTurns < SHORT_CALL_TURNS && !outcomeReached(progress);
   const failure = isEndFailure(problem) ? problem : null;
   // Ending failed because there was nothing to report: retrying cannot help.
   const nothingToReview = failure !== null && failure.retry === null;
@@ -224,4 +245,13 @@ export function EndCallDialog({
       </div>
     </Dialog>
   );
+}
+
+/** Says one sentence, politely and once, in the dialog's own live region: a modal leaves the page behind it silent. */
+function Said({ text }: { text: string }) {
+  const announce = useAnnouncer();
+  useEffect(() => {
+    announce(text);
+  }, [announce, text]);
+  return null;
 }

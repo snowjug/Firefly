@@ -413,3 +413,28 @@ export const EVALUATION_PHASES = [
   'saved',
 ] as const;
 export type EvaluationPhase = (typeof EVALUATION_PHASES)[number];
+
+// ---------------------------------------------------------------------------------------
+// How a call ends. An outcome is read from what happened in the call, never from how long it was.
+// Being on the right track does not mean the issue is solved: that can justify an agreed next step,
+// and only a checked, confirmed fix is a resolution.
+
+export const CALL_OUTCOMES = ['resolved', 'agreed-next-step', 'unresolved'] as const;
+export type CallOutcome = (typeof CALL_OUTCOMES)[number];
+
+export const CALL_OUTCOME_LABELS: Record<CallOutcome, { label: string; description: string }> = {
+  resolved: {
+    label: 'Resolved',
+    description:
+      'An appropriate action was taken, the result was checked and the customer confirmed it.',
+  },
+  'agreed-next-step': {
+    label: 'Agreed next step',
+    description:
+      'The evidence supports the direction, and the owner, the next action and the follow-up were accepted.',
+  },
+  unresolved: {
+    label: 'Unresolved',
+    description: 'A critical check or the customer\u2019s agreement is missing.',
+  },
+};

@@ -390,6 +390,7 @@ function snapshotOf(
     interim: '',
     customerState,
     stateHistory: history('calm', 'concerned', 'concerned', 'concerned'),
+    progress: null,
     problem: null,
     hint: null,
     elapsedSeconds: Math.round((lastAt - Date.parse(FIXTURE_START)) / 1000) + 6,
@@ -435,17 +436,55 @@ export interface CallFixture {
 
 // ---- The closing check ----------------------------------------------------------------------------
 
-export type ClosingCheckKind = 'mixed' | 'complete' | 'none' | 'loading' | 'failed';
+/**
+ * How the server answers the closing check: the four things (`mixed`, `complete`, `none`), the four
+ * and what a fix needs too, from a server that reads how a call is resolved (`next-step`, `resolved`,
+ * `not-agreed`), a check that never answers (`loading`) or one that fails.
+ */
+export type ClosingCheckKind =
+  'mixed' | 'complete' | 'none' | 'next-step' | 'resolved' | 'not-agreed' | 'loading' | 'failed';
 
-const CLOSING_CHECKS: Record<'mixed' | 'complete' | 'none', ClosingCheckDTO['checks']> = {
-  mixed: { plan: true, owner: true, updateTime: false, agreement: false },
-  complete: { plan: true, owner: true, updateTime: true, agreement: true },
-  none: { plan: false, owner: false, updateTime: false, agreement: false },
+const FOUR_DONE: ClosingCheckDTO['checks'] = {
+  plan: true,
+  owner: true,
+  updateTime: true,
+  agreement: true,
+};
+const FOUR_NOT_YET: ClosingCheckDTO['checks'] = {
+  plan: false,
+  owner: false,
+  updateTime: false,
+  agreement: false,
+};
+
+const CLOSING_ANSWERS: Record<
+  Exclude<ClosingCheckKind, 'loading' | 'failed'>,
+  Pick<ClosingCheckDTO, 'checks' | 'resolution' | 'progress'>
+> = {
+  mixed: { checks: { plan: true, owner: true, updateTime: false, agreement: false } },
+  complete: { checks: FOUR_DONE },
+  none: { checks: FOUR_NOT_YET },
+  // The next step is agreed and the evidence points to a cause, but nothing was fixed yet.
+  'next-step': {
+    checks: FOUR_DONE,
+    resolution: { criticalChecks: true, action: false, verification: false, confirmation: false },
+    progress: { outcome: 'agreed-next-step', closed: false },
+  },
+  resolved: {
+    checks: FOUR_DONE,
+    resolution: { criticalChecks: true, action: true, verification: true, confirmation: true },
+    progress: { outcome: 'resolved', closed: false },
+  },
+  'not-agreed': {
+    checks: { plan: true, owner: true, updateTime: false, agreement: false },
+    resolution: { criticalChecks: false, action: false, verification: false, confirmation: false },
+    progress: { outcome: 'unresolved', closed: false },
+  },
 };
 
 /**
  * The closing check as a server might answer it: at once, never (until it is told to stop), or with
- * a failure. The numbers are made up, and say nothing about the words of a call.
+ * a failure. The answers are made up, and say nothing about the words of a call.
  */
 export function closingCheckLoader(
   kind: ClosingCheckKind,
@@ -460,7 +499,7 @@ export function closingCheckLoader(
     return Promise.resolve({
       sessionId: 'ses_fixture_priya',
       traineeTurns: 6,
-      checks: CLOSING_CHECKS[kind],
+      ...CLOSING_ANSWERS[kind],
     });
   };
 }
@@ -1175,6 +1214,43 @@ const DEFINITIONS = {
       { config: { mode: 'guided', difficulty: 'challenge' } },
     ),
   },
+  'guided-outcome-agreed': {
+    title: 'Guided practice, next step agreed',
+    group: 'Modes',
+    description:
+      'The call reached an agreed next step: a calm cue above the tips says so, and that the call can be wrapped up or carried on.',
+    snapshot: snapshotOf(
+      {
+        turns: LONGER,
+        customerState: state('calm', 'falling', 4),
+        progress: { outcome: 'agreed-next-step', closed: false },
+      },
+      { config: { mode: 'guided' } },
+    ),
+  },
+  'guided-outcome-resolved': {
+    title: 'Guided practice, resolved',
+    group: 'Modes',
+    description: 'The same cue when the issue is resolved: its title says Resolved.',
+    snapshot: snapshotOf(
+      {
+        turns: LONGER,
+        customerState: state('calm', 'falling', 4),
+        progress: { outcome: 'resolved', closed: false },
+      },
+      { config: { mode: 'guided' } },
+    ),
+  },
+  'assessment-outcome-reached': {
+    title: 'Assessment practice, outcome reached',
+    group: 'Modes',
+    description: 'Assessment practice shows no cues, whatever the call has reached.',
+    snapshot: snapshotOf({
+      turns: LONGER,
+      customerState: state('calm', 'falling'),
+      progress: { outcome: 'agreed-next-step', closed: false },
+    }),
+  },
   'challenge-assessment': {
     title: 'Challenge call, Assessment practice',
     group: 'Modes',
@@ -1395,11 +1471,51 @@ const DEFINITIONS = {
     snapshot: snapshotOf({ turns: LONGER }, { config: { mode: 'guided' } }),
     view: { initialUi: { endOpen: true }, loadClosingCheck: closingCheckLoader('failed') },
   },
+  'end-ready-to-close-next-step': {
+    title: 'Ready to close? (next step agreed)',
+    group: 'Dialogs',
+    description:
+      'A server that also reads how a call is resolved: one row for the evidence, then the agreed next step and the fix in two small groups, and where it stands.',
+    snapshot: snapshotOf(
+      { turns: LONGER, progress: { outcome: 'agreed-next-step', closed: false } },
+      { config: { mode: 'guided' } },
+    ),
+    view: { initialUi: { endOpen: true }, loadClosingCheck: closingCheckLoader('next-step') },
+  },
+  'end-ready-to-close-resolved': {
+    title: 'Ready to close? (resolved)',
+    group: 'Dialogs',
+    description: 'Every row is done and the call stands as Resolved.',
+    snapshot: snapshotOf(
+      { turns: LONGER, progress: { outcome: 'resolved', closed: false } },
+      { config: { mode: 'guided' } },
+    ),
+    view: { initialUi: { endOpen: true }, loadClosingCheck: closingCheckLoader('resolved') },
+  },
+  'end-ready-to-close-not-agreed': {
+    title: 'Ready to close? (not agreed yet)',
+    group: 'Dialogs',
+    description:
+      'Most rows are not yet, said quietly: no red and no score, and the call stands as Not agreed yet.',
+    snapshot: snapshotOf({ turns: LONGER }, { config: { mode: 'guided' } }),
+    view: { initialUi: { endOpen: true }, loadClosingCheck: closingCheckLoader('not-agreed') },
+  },
   'end-confirm-short': {
     title: 'End the call? (short call)',
     group: 'Dialogs',
     description: 'A short call says its review will rest on limited evidence.',
     snapshot: snapshotOf({ turns: EARLY }),
+    view: { initialUi: { endOpen: true } },
+  },
+  'end-confirm-short-resolved': {
+    title: 'End the call? (short call, resolved)',
+    group: 'Dialogs',
+    description:
+      'A short call that reached its outcome is a successful call: no note about limited evidence.',
+    snapshot: snapshotOf({
+      turns: EARLY,
+      progress: { outcome: 'resolved', closed: false },
+    }),
     view: { initialUi: { endOpen: true } },
   },
   'end-unsaved': {

@@ -4,9 +4,9 @@ How Firefly turns a practice call into a coaching report: the six skills and the
 
 Firefly's scores are **practice signals from a simulated call with an invented customer**. They are not an assessment of a person's performance, and nobody should use them as one. A mentor reading the transcript will see things the report cannot.
 
-- Evaluator: `Firefly rules evaluator`, version `rules-2.0.0` (`server/evaluator/rules.ts`). A report written with a live model is labelled `Firefly model evaluator`, and its version is the evaluator prompt version, `evaluator-3` (`server/prompts/evaluator.ts`, `server/services/sessions.ts`).
+- Evaluator: `Firefly rules evaluator`, version `rules-2.1.0` (`server/evaluator/rules.ts`). A report written with a live model is labelled `Firefly model evaluator`, and its version is the evaluator prompt version, `evaluator-4` (`server/prompts/evaluator.ts`, `server/services/sessions.ts`).
 - Rubric version: `rubric-1` (`server/engine/types.ts`). The versions are stored with every report.
-- Report versions: `1` and `2` (`shared/domain/report.ts`). A version 2 report always has `care`, `cbcf` and `journey.milestones`. Version 1 reports were saved before CARE was read from the call, and are still readable.
+- Report versions: `1` and `2` (`shared/domain/report.ts`). A version 2 report always has `care`, `cbcf` and `journey.milestones`. Version 1 reports were saved before CARE was read from the call, and are still readable. Reports saved before `rules-2.1.0` have no `outcome` and no `tunnelVision`, and the report page leaves those two sections out for them.
 - When a live model writes the judgement instead, the server still checks it. See [When a model writes the evaluation](#when-a-model-writes-the-evaluation).
 
 ## What the evaluator is given
@@ -153,7 +153,43 @@ These sentences are in the report's data. The report page does not show the clos
 
 If a call was ended before any closing behaviour appeared, Closing is at most `limited`, and `insufficient` with three trainee turns or fewer. A call that ends before a natural close is marked `ended-early`. The report then says it rests only on what was said. A call with no trainee turns scores 1 everywhere with `insufficient`.
 
+**A call that reached an outcome is judged on that, not on its length** (see [How the call ended](#how-the-call-ended)). It is never `ended-early`, however few messages it took, and the table above does not mark it down: with fewer than five trainee turns it is `limited` at worst for what it showed, and a skill it gave no quote for is `insufficient` and **left out of the overall score**, which is then the average of the skills that had evidence (`summary.scoredSkills` says how many). A long call that reached nothing gets no credit for its length: it is `sufficient`, and its outcome is Unresolved. A short call that got nowhere is still `ended-early`.
+
 On the report page a skill shows its rubric word (for example "Strong") only when at least one verified quote backs it. A skill with none is a "first look": its segments are dashed, "first look" stands where the rubric word would be, and the row carries one neutral label, "Limited evidence", for `limited` and `insufficient` alike (`web/src/features/report/Scores.tsx`, `SUFFICIENCY_WORDS` in `copy.ts`).
+
+## How the call ended
+
+The report says how the call ended, and it judges that from what happened in the call, never from how many messages it took (`server/evaluator/closingCheck.ts`, `resolution.ts`, `outcome.ts`). There are three outcomes, and being on the right track is not the same as being finished:
+
+| Outcome              | What it needs                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Resolved**         | The evidence supports the direction, an appropriate action followed it, the result was checked and worked, and the customer confirmed it.   |
+| **Agreed next step** | The evidence supports the direction, and a next action, an owner and a time for the next update were stated and the customer accepted them. |
+| **Unresolved**       | A critical check, or the customer's agreement, is missing.                                                                                  |
+
+Resolved is judged first, so a call that was both is Resolved. An agreed next step is a real outcome: it can justify an agreed handoff, but it is never reported as a solved problem.
+
+**The evidence supports the direction** when every critical hidden fact was found in full (a fact found only in part is not enough). A scenario with no critical fact at its difficulty and stage uses its important ones (`server/engine/direction.ts`), so the engine and the evaluator always agree. **An action** is something the trainee asked the customer to do, or did themselves ("I've unlocked the account"), on a later turn than the one that found the last critical fact. A fix given before that, or in the same turn, was a guess; looking into it, checking and calling back are not fixes. The scenario does not say which fix suits its cause, so the rules judge when the fix came and that it was not something the customer had already tried, and they go no further. **The result was checked** when the trainee asked whether it works ("Is it working now?", "Does that fix it?") and the customer's next reply says it does. **The customer confirmed** when they say it is sorted, are happy to close it, say it works and thank the engineer, or accept the trainee's wrap-up, and do not push back afterwards. On a closure call the fix was made before the call, so the call has to check it and be agreed.
+
+The customer's words are read conservatively (`server/evaluator/customerStance.ts`). A hope ("I hope it works"), a plan ("I'll let you know if it works"), a question, and any sentence with a "not", "still" or "but" in it ("It's working on the tablet but not on my laptop") are never a report that it works. Wording the rules do not recognise is not a result, so a call can read as not confirmed when a customer agreed in unusual words; this has been checked against the demo customer's own lines and against the written replies in `customerStance.test.ts` and `outcomeLibrary.test.ts` (every scenario in the library, with the demo customer), and has **not** been checked against the replies of a live model.
+
+**The report's Outcome section** (`outcome` in the report) shows the status, one sentence, a checklist for each outcome with the trainee's words that show every step (verified quotes) and the number of the customer's reply that confirms it, and what was missing in plain words. What was missing never says what a hidden fact was: only that "a critical check was not made", with the fact's short label. The same reading answers the closing check on the call screen, so what the trainee saw at "Ready to close?" and what the report says never disagree.
+
+**The customer is part of it.** When the engineer asks whether it works, the demo customer says so: it works if the fix came after every critical fact was found and was not something already tried, and "it's still the same" otherwise. Once the call has reached an outcome the customer raises nothing new (no complication, no ask for an owner or a time, no new belief), says thank you and lets the call close, and wrapping up or asking whether there is anything else is answered in a few words. Nobody is kept on the line: the trainee can still press **End call** at any time, and the call screen ends the call itself only after the engineer has said goodbye and the customer has answered it in kind: accepting it, thanking them or saying goodbye, and pushing back on nothing, asking for nothing and raising nothing new (`signsOff` in `customerStance.ts`). A reply that is none of those leaves the call open for the trainee to end. See [customer-realism.md](customer-realism.md#a-fix-and-a-call-that-has-reached-its-outcome).
+
+## Tunnel vision
+
+The report flags tunnel vision when the trainee **kept to one explanation after the call had given them reason to doubt it**, and says what they could have done instead (`server/evaluator/tunnelVision.ts`). It is meant to be hard to earn, and it is never a mark against a short investigation that found what mattered. It is raised only when all of these hold:
+
+- The explanation is something the trainee **put forward as the cause** ("It sounds like a VPN problem", "It's probably the certificate"), not a topic they asked about, and not a promise or a time.
+- It **comes back in several turns**: at least three of the trainee's turns, or four when the customer never contradicted it.
+- The call **gave a reason to doubt it**: the customer said it was not so, or that what was tried did not help, and the trainee carried on with it afterwards. Or nothing in the case supports it at all.
+- A relevant alternative was **never explored**: a critical or important fact that nobody found and no question touched.
+- And **none of it counts** when the trainee found the evidence that settles the case (every critical fact), when the case itself supports the explanation (it names something a critical or important fact, or a fact found, is about), or when the call was under four trainee turns.
+
+A call that asks about the other things, even without finding them, is not tunnel vision; neither is a trainee who was contradicted and moved on. A concise investigation supported by decisive evidence is good practice, and the rules never require every troubleshooting path to be walked.
+
+When it is raised the report shows: **the explanation the trainee chose**, with their own words from the turns where they settled on it and kept to it (verified quotes); **why it did not hold**, as the customer's replies that pointed the other way or, when nothing did, that nothing in the call backed it; **the relevant alternatives left unexplored** (their labels and importance, never what they were); **the check that would tell them apart**; and **a better question for next time** (the fact's own better question). A model never decides it: it is read by rules from the transcript for every report, and a model-written report carries it exactly as the rules read it. The rules read words, so they can miss tunnel vision that is worded in a way they do not know, and they can read a reasonable line of questioning as one in unusual wording. It is a prompt for a conversation with a mentor, not a verdict on a person (see [responsible-ai.md](responsible-ai.md)).
 
 ## CARE
 
@@ -260,12 +296,14 @@ The **Customer experience** section of the report page draws the customer's temp
 
 ## What else the report contains
 
+- **Outcome** (`outcome`), right after the summary: Resolved, Agreed next step or Unresolved, one sentence, what each needs with the words that show it, and what was missing. See [How the call ended](#how-the-call-ended).
+- **Tunnel vision** (`tunnelVision`), after the discovery review and only when it was found: the explanation the trainee kept to, the alternatives never explored, the check that tells them apart and a better question. See [Tunnel vision](#tunnel-vision).
 - **Strengths** (up to three): only behaviours with a quote. A turn that also blamed or dismissed the customer is never praised.
 - **Improvement opportunities** (`improvements`, up to three): real findings first, ranked by harm, each with a quote (or none when something never happened), the risk for this customer, a suggested line and why it works. With five or more trainee turns and fewer than two real findings, the report offers a **stretch** instead and says plainly that nothing went wrong.
 - **Better wording** (`betterPhrasing` on an improvement): a suggested rewrite of a quoted line, or of something that was never said. The rules evaluator builds it from templates with slots for the customer's first name, the impact wording, the customer's own words about a deadline (only when they are in the transcript) and the scenario's own better questions. Where the trainee has to supply a detail, a template leaves it in square brackets, and some carry an example update time ("in 20 minutes") (`server/evaluator/phrasing.ts`). In live mode the model drafts it, and the server drops an improvement whose quote is not in the transcript, removes markup and any sentence that gives a raw mood score or names CBCF, and cuts the wording to 45 words (`merge.ts`, `conform.ts`). The report page opens the block with "Wording to try for this call, written by the coaching. Use your own words.", then shows "You said" above "Try", with the words that went struck through and the words that came underlined, and a key for the marks that are drawn ("Struck through: removed", "Underlined: added"). Under "You said" it says "Not said in this call" when the improvement is about something that never happened, and "Insufficient evidence" in place of words the transcript does not back. It is wording to try, not a prescribed script.
 - **Discovery review** (`discovery`): how many hidden facts were found, then each fact as found, partly found or missed, with the most important first (critical, then important, then helpful). A found or partly found fact is one line that opens to "You asked" (the question that found it, quoted from the transcript), "The customer answered" (from the transcript) and why it mattered. A missed fact says why it mattered, which is what missing it cost, and offers "A question worth asking" (the fact's better question). What the customer would have said stays behind "Show what the customer would have said", and the report only exists after the call.
 - **Unexpected turn** (the engine's curveball), inside Customer experience: what it was, after which turn, what the trainee did and whether it was resolved, with a stronger response when it was not. It is shown only when one came.
-- **Next practice**: the lowest-scoring skill, one concrete action, and a suggested difficulty: one step harder when the overall score is 4 or more, one step easier when it is 2.5 or less, otherwise the same. A scenario that practises the skill is suggested from the library.
+- **Next practice**: the lowest-scoring skill that had evidence, one concrete action, and a suggested difficulty: one step harder when the overall score is 4 or more, one step easier when it is 2.5 or less, otherwise the same. A scenario that practises the skill is suggested from the library.
 - **Summary** and **About this report**: a short summary, and a closing note that this is automatic practice coaching and a mentor's review adds what it cannot.
 
 ### Word budgets
@@ -289,7 +327,7 @@ Scores never go down because of:
 - spelling, capital letters, punctuation or harmless grammar;
 - non-native phrasing;
 - short messages, a terse style, or a style different from the reviewer's own;
-- how long the call took, or which provider ran it;
+- how long the call took, how many messages it took, or which provider ran it: a short call that reached an outcome is a successful call, and a long one that reached nothing gets no credit for its length;
 - a customer who gave short answers: the customer's style does not change any score.
 
 CARE tests check this directly (`server/evaluator/careFairness.test.ts`): the same call written in lower case with no apostrophes, with grammar slips, with a short opening, and against a customer who writes in simpler English is judged the same. If a classification is wrong about one of these, the score will be wrong too. Treat that as a bug.
@@ -302,9 +340,9 @@ With a live model provider, the model proposes scores, rationales, evidence, str
 2. Checks every quote against the trainee turn it cites, drops any that fail and records a warning.
 3. Lowers any score that lacks evidence (a 4 needs one verified quote, a 5 needs two).
 4. Marks a skill `limited` if all its evidence was dropped, and never lets a model claim more certainty than the number of turns allows.
-5. Builds discovery, the journey, the curveball assessment, completion, the overall score, the difficulty suggestion, CARE and the milestones itself, from the same code as the rules evaluator.
+5. Builds discovery, the journey, the curveball assessment, completion, the overall score, the difficulty suggestion, CARE, the milestones, the outcome and tunnel vision itself, from the same code as the rules evaluator. A model is told how the call ended and whether the application found tunnel vision (`outcome` in the call it receives, prompt `evaluator-4`), so what it writes can agree with them, and it is told never to contradict them; it never writes either.
 6. Cleans model text of markup, drops any sentence that prints a raw customer-state number, and drops any sentence that names CBCF.
-7. When the call was too short for a full evaluation and the model's summary does not already say so, adds a note to that effect. The model's summary is cut to the 45-word budget less the note, so the note is never cut off the end.
+7. When the call was too short for a full evaluation and did not reach an outcome, and the model's summary does not already say so, adds a note to that effect. The model's summary is cut to the 45-word budget less the note, so the note is never cut off the end. A short call that reached an outcome gets no such note, and a skill the model could not back with a verified quote is left out of the overall score, as for the rules evaluator.
 
 A model can write the words. It cannot change a number the engine recorded, or a CARE behaviour. These steps are tested against fakes (`server/evaluator/merge.test.ts`, `modelPath.test.ts`). A model-written version 2 report was produced for each of the two calls in the limited Gemini smoke check (see [ai-providers.md](ai-providers.md#status-of-each-provider)). That check is not a quality evaluation of the reports, and no other provider has been run.
 
@@ -334,9 +372,10 @@ Anything else is refused with a typed error (`cbcf_not_confirmed`, `cbcf_source_
 - **It is not a performance assessment.** It is a practice signal. Do not rank people with it or use it in any employment decision.
 - **It is rules-based.** The classifier and the CARE detectors look for patterns in words. They can miss a good way of saying something ("Consider it handled" may not be read as ownership) or read a sentence too generously. Quotes are shown so a reviewer can see what a score rests on.
 - **It reads words only.** Warmth, pauses and tone cannot be assessed, even in a spoken call.
+- **The outcome and tunnel vision are read by patterns too.** Whether a fix "worked" rests on how the customer words it, and a fix is judged on when it came and that it was not a repeat, not on whether it suits the cause: the scenario does not say which fix does. A model-played customer may agree in words the rules do not know, and then the call reads as not confirmed. Tunnel vision is only raised for a pattern, so a short run of one idea is never flagged, and it can miss one that is worded in an unusual way.
 - **It cannot read a turn with no Latin letters or digits.** Speech to text in another script, or only an emoji, leaves no sentence to quote. Such a turn is not credited as a recap, and a live classifier flagging it cannot stop the evaluation (`server/evaluator/careRobustness.test.ts`).
 - **The customer is a simulation** with a fixed scenario. Behaviour that is fine with a real customer can score low here, and the reverse.
-- **A short call gives little evidence.** That is why short calls say so.
+- **A short call gives little evidence.** That is why a short call that got nowhere says so. A short call that reached an outcome is judged on what it showed instead.
 - **Scores from different evaluator or rubric versions are not directly comparable.**
 - **No comparison with mentors' scores is recorded in this repository.** Firefly includes no tool for making one.
 

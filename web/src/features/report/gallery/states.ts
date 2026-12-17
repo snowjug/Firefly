@@ -26,6 +26,7 @@ export const GALLERY_STATES = [
   'no-product',
   'long-text',
   'tampered',
+  'tampered-tunnel',
   'loading',
   'not-found',
   'unreachable',
@@ -111,6 +112,37 @@ function tamperedSession(): SessionDTO {
   return withReport(CALLS.strong, tampered);
 }
 
+/**
+ * The tunnel vision call whose report quotes words that its turns do not say, in how the call ended
+ * and in the explanation the trainee kept to: what the page shows for them ("Insufficient evidence",
+ * and none of the words), while the customer's own turns are still shown, because they are the
+ * transcript's.
+ */
+function tamperedTunnelSession(): SessionDTO {
+  const { report } = CALLS.tunnel;
+  const wrong = <T extends { quote: string }>(item: T): T => ({
+    ...item,
+    quote: 'Words that the transcript does not hold.',
+  });
+  const step = <T extends { evidence: { quote: string }[] }>(item: T): T => ({
+    ...item,
+    evidence: item.evidence.map(wrong),
+  });
+  const tampered: typeof report = {
+    ...report,
+    outcome: report.outcome && {
+      ...report.outcome,
+      resolved: report.outcome.resolved.map(step),
+      agreed: report.outcome.agreed.map(step),
+    },
+    tunnelVision: report.tunnelVision && {
+      ...report.tunnelVision,
+      followed: report.tunnelVision.followed.map(wrong),
+    },
+  };
+  return withReport(CALLS.tunnel, tampered);
+}
+
 export async function galleryScenario(state: string): Promise<GalleryScenario> {
   const done = (name: CallName) => CALLS[name].session;
 
@@ -149,6 +181,8 @@ export async function galleryScenario(state: string): Promise<GalleryScenario> {
       return { client: client({ getSession: () => Promise.resolve(longTextSession()) }) };
     case 'tampered':
       return { client: client({ getSession: () => Promise.resolve(tamperedSession()) }) };
+    case 'tampered-tunnel':
+      return { client: client({ getSession: () => Promise.resolve(tamperedTunnelSession()) }) };
     case 'loading':
       return { client: client({}) };
     case 'not-found':

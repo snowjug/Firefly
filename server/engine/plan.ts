@@ -3,6 +3,7 @@ import type { EffectiveScenario } from '#shared/domain/config.ts';
 import type { CommunicationStyle } from '#shared/domain/vocab.ts';
 import type { HiddenFact } from '#shared/domain/scenario.ts';
 import { sentences } from '#shared/domain/text.ts';
+import { directionTurnIndex } from './direction.ts';
 import { IN_RECORD_IDS, type TellItem, type WithholdReason } from './discovery.ts';
 import { expects } from './expectation.ts';
 import type { TurnAnalysis } from './memory.ts';
@@ -66,6 +67,8 @@ export type Reaction =
   | 'follow-up' // the same topic again, asked a new way: answered without irritation
   | 'self-correction' // the engineer put something right
   | 'instruction' // the engineer asked the customer to do something
+  | 'fix-worked' // the engineer asked whether it works now, and it does
+  | 'fix-failed' // the engineer asked whether it works now, and it makes no difference
   | 'closing';
 
 /** A line of personality that is not a reply to the last message. At most one per reply. */
@@ -403,6 +406,46 @@ function earlyUnscopedFix(ctx: CustomerGenerationContext): boolean {
   );
 }
 
+/** How the customer finds a fix once they are asked about it: it works, or it makes no difference. */
+export type FixResult = 'works' | 'no-change';
+
+/**
+ * Whether what the engineer has just given the customer to do, or did, follows the evidence: every
+ * critical fact was found on an earlier turn, and it is not something the customer had already
+ * tried. A fix before that was a guess, and the customer finds no change. The scenario does not say
+ * which fix suits the cause, so this does not judge the fix itself, only that it came after the
+ * evidence and was not a repeat.
+ */
+function fixKindNow(ctx: CustomerGenerationContext): 'fits' | 'misfit' {
+  const { runtime, analysis, scenario, history } = ctx;
+  // The turn that found the last critical fact is in the record of what was found, so this holds for a
+  // call saved before fixes were read, and a fact found in this very turn does not count: that fix
+  // and finding came together, which makes it a guess.
+  const found = directionTurnIndex(scenario, runtime.discovery);
+  const now = history[history.length - 1]?.index ?? 0;
+  const followsEvidence = found !== null && found < now;
+  return followsEvidence && analysis.stage.repeatsPrior === null ? 'fits' : 'misfit';
+}
+
+/**
+ * What the fix came to, when the engineer asks about it: the fix they have just given, or the last
+ * one nobody has been asked about. Nothing to report when nothing has been tried, so a question like
+ * "Can you tell me what you see?" before any fix is a question about the problem and not a check.
+ */
+export function fixResultOf(ctx: CustomerGenerationContext): FixResult | null {
+  const { analysis, runtime } = ctx;
+  if (!analysis.asksResult) return null;
+  const kind = analysis.givesFix ? fixKindNow(ctx) : runtime.pendingFix;
+  if (kind === null) return null;
+  return kind === 'fits' ? 'works' : 'no-change';
+}
+
+/** What is still waiting for the engineer to ask about it after this turn (see `EngineRuntime.pendingFix`). */
+export function pendingFixAfter(ctx: CustomerGenerationContext): 'fits' | 'misfit' | null {
+  if (fixResultOf(ctx) !== null) return null;
+  return ctx.analysis.givesFix ? fixKindNow(ctx) : ctx.runtime.pendingFix;
+}
+
 /**
  * The engineer said again a commitment the customer already has a time for ("so I'll own this and
  * call you back"). The time still stands, so this is not a vague promise to challenge.
@@ -442,6 +485,7 @@ function reactionsOf(
   // Said when the call is not being closed: the closing line takes the place of a thank you for
   // what was promised, so a customer does not thank the engineer twice.
   const settled = echo === null && accept === null && close === null;
+  const fixResult = fixResultOf(ctx);
   const picks: [boolean, Reaction][] = [
     [c.blame, 'blamed'],
     [c.dismissive, 'dismissed'],
@@ -457,6 +501,10 @@ function reactionsOf(
     [analysis.stage.repeatsPrior !== null && stage !== 'first-contact', 'already-tried'],
     [inRecord.length > 0, 'in-record'],
     [analysis.stage.fromScratch && stage !== 'first-contact', 'from-scratch'],
+    // Asked whether it works now, the customer says what happened. It comes before the reaction to a
+    // fix that came too early, because the engineer asked and the customer answers.
+    [fixResult === 'works', 'fix-worked'],
+    [fixResult === 'no-change', 'fix-failed'],
     [earlyUnscopedFix(ctx), 'premature-fix'],
     [cfg.proficiency === 'expert' && analysis.basics && c.troubleshooting, 'basics'],
     [c.promise === 'unverified', 'unsupported-promise'],
@@ -495,7 +543,10 @@ function reactionsOf(
     [discovery.kind === 'clarification' && analysis.wording === null, 'follow-up'],
     [analysis.wording === 'correction', 'self-correction'],
     [
-      c.troubleshooting && !earlyUnscopedFix(ctx) && analysis.stage.repeatsPrior === null,
+      c.troubleshooting &&
+        !earlyUnscopedFix(ctx) &&
+        analysis.stage.repeatsPrior === null &&
+        fixResult === null,
       'instruction',
     ],
     // The customer asked whether the engineer needs anything from them, and this is the answer.
@@ -818,10 +869,11 @@ function buildPlan(ctx: CustomerGenerationContext): ReplyPlan {
     ...(beat === 'reason' ? reasonSayables(ctx) : []),
     ...facts,
     ...record,
-    // A clue or a belief is something new to bring up: not as the call closes.
-    ...(beat === 'reason' || close !== null ? [] : hintSayables(ctx)),
+    // A clue or a belief is something new to bring up: not as the call closes, and not once the
+    // problem is settled.
+    ...(beat === 'reason' || close !== null || ctx.settled ? [] : hintSayables(ctx)),
     ...(beat === 'reason' ? [] : reminderSayables(ctx, record)),
-    ...(beat === 'reason' || close !== null ? [] : assumptionSayable(ctx)),
+    ...(beat === 'reason' || close !== null || ctx.settled ? [] : assumptionSayable(ctx)),
     ...(adds ? additionSayables(ctx) : []),
   ];
 
@@ -846,8 +898,11 @@ function buildPlan(ctx: CustomerGenerationContext): ReplyPlan {
     closing: close !== null,
     pressing,
   });
+  // A call that has reached its outcome is not reopened: no ask for an owner, a time or an update,
+  // no line of personality that asks for something, and no offer to ask. What the engineer is asked
+  // or says is still answered.
   const push: PlanPush | null =
-    curveball.fired || asksAlready
+    ctx.settled || curveball.fired || asksAlready
       ? null
       : (stage ?? (wantsTimeline(ctx, pressing, close) ? 'timeline' : null));
 
@@ -863,14 +918,14 @@ function buildPlan(ctx: CustomerGenerationContext): ReplyPlan {
     // A terse customer says what was asked and no more: no lines of personality on top, and a
     // commitment taken in or said back needs nothing added to it.
     flavour:
-      push || echo || accept || cfg.style === 'terse'
+      ctx.settled || push || echo || accept || cfg.style === 'terse'
         ? null
         : flavourOf(ctx, tone, reactions, pressing, close),
     echo,
     accept,
     presses,
     close,
-    asksOffer: asksOffer(ctx, tone, reactions, close),
+    asksOffer: !ctx.settled && asksOffer(ctx, tone, reactions, close),
     offer: close === 'asks-more' ? offerOf(ctx) : null,
     customerCheck: [...runtime.commitments].reverse().find((k) => k.by === 'customer') ?? null,
     closingCommitment:
@@ -887,6 +942,7 @@ function buildPlan(ctx: CustomerGenerationContext): ReplyPlan {
     cfg.style === 'talkative' &&
     beat === 'normal' &&
     close === null &&
+    !ctx.settled &&
     !curveball.fired &&
     tone !== 'hot' &&
     plan.say.length < 2 &&

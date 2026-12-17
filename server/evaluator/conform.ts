@@ -5,7 +5,10 @@ import type {
   Evidence,
   ImprovementItem,
   Milestone,
+  OutcomeCriterion,
+  OutcomeReport,
   StrengthItem,
+  TunnelVision,
 } from '#shared/domain/report.ts';
 import { quoteInText } from '#shared/domain/text.ts';
 import type { TranscriptTurn } from '#server/engine/types.ts';
@@ -81,6 +84,31 @@ function conformMilestone(milestone: Milestone, verified: Check): Milestone {
   return { ...milestone, status: 'not-reached', turnIndex: null, quote: null };
 }
 
+/** A criterion keeps only the quotes the transcript backs; the customer's reply is the transcript's own. */
+function conformCriterion(criterion: OutcomeCriterion, verified: Check): OutcomeCriterion {
+  return {
+    ...criterion,
+    evidence: criterion.evidence.filter((e) => verified(e.turnIndex, e.quote)),
+  };
+}
+
+function conformOutcome(outcome: OutcomeReport, verified: Check): OutcomeReport {
+  return {
+    ...outcome,
+    resolved: outcome.resolved.map((c) => conformCriterion(c, verified)),
+    agreed: outcome.agreed.map((c) => conformCriterion(c, verified)),
+  };
+}
+
+/**
+ * Tunnel vision is shown with the trainee's own words. When none of them can be checked against the
+ * transcript there is nothing to show it with, so it is not raised.
+ */
+function conformTunnelVision(found: TunnelVision, verified: Check): TunnelVision | null {
+  const followed = found.followed.filter((e) => verified(e.turnIndex, e.quote));
+  return followed.length > 0 ? { ...found, followed } : null;
+}
+
 export function conformReport(
   report: CoachingReport,
   options: ConformOptions = {},
@@ -97,6 +125,10 @@ export function conformReport(
       .slice(0, BUDGETS.maxImprovements)
       .map((i) => conformImprovement(i, verified)),
     ...(report.care ? { care: report.care.map((p) => conformPrinciple(p, verified)) } : {}),
+    ...(report.outcome ? { outcome: conformOutcome(report.outcome, verified) } : {}),
+    ...(report.tunnelVision
+      ? { tunnelVision: conformTunnelVision(report.tunnelVision, verified) }
+      : {}),
     journey: report.journey.milestones
       ? {
           ...report.journey,

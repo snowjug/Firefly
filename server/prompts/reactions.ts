@@ -154,6 +154,10 @@ const FIXED_REACTION: Record<
     'The engineer corrected something they had said. Accept the correction graciously, in a few words.',
   instruction:
     'The engineer gave you something to do. Say you will try it. Do not make up what happens when you do.',
+  'fix-worked':
+    'The engineer gave you something to do and asked whether it worked. It did: say so plainly and thank them, in your own words and in keeping with your mood, for example "Yes, it\'s working now, thank you. That\'s sorted." Do not raise a new problem, ask for anything or add a new concern.',
+  'fix-failed':
+    'The engineer gave you something to do and asked whether it worked. It made no difference: say what happened (it is still the same, nothing has changed) in a few words and in keeping with your mood. Do not guess why, do not invent details of what you saw, and do not offer new facts.',
 };
 
 /** What the engineer's commitment was, in the words the customer would have heard it. */
@@ -266,6 +270,10 @@ const MOVE = {
     'The engineer started without a greeting or saying who they are. Say, mildly, that you are not sure who you are speaking to, before anything else.',
   asksOffer:
     'Once you have taken that in, ask just once whether the engineer needs anything from your side before then, for example "Is there anything you need from our side before then?" Do not ask it again later in the call.',
+  settled:
+    'The problem is settled and you are content with how it has been left. Raise no new problem, concern, belief or request; answer what the engineer says in a few words and let the call close naturally.',
+  resolved:
+    'The problem is fixed and you have said so. Raise no new problem, concern, belief or request, and do not ask for an update unless the engineer offered one; thank them in a few words and let the call close naturally.',
 } as const;
 
 // How the customer would describe a concern they raised earlier in the call.
@@ -377,6 +385,8 @@ export function turnGuidance(ctx: CustomerGenerationContext): TurnGuidance {
     moves.push(FLAVOUR[plan.flavour]);
   }
   if (plan.asksOffer) moves.push(MOVE.asksOffer);
+  if (ctx.resolved) moves.push(MOVE.resolved);
+  else if (ctx.settled) moves.push(MOVE.settled);
   if (plan.closingCommitment && plan.reactions.includes('closing')) {
     moves.push(
       `As the call closes, mention what the engineer committed to, in your own words: ${quoted(describeCommitment(plan.closingCommitment))}. Keep it to the time or a few words; do not recap the case.`,

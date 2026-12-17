@@ -559,6 +559,64 @@ export const INSTRUCTION_SIMPLE: Bank = {
   hot: ['Okay, I will try.'],
 };
 
+/**
+ * The engineer gave a fix after the evidence was found and asked whether it works. The customer says
+ * it does and acknowledges it, in the first sentence (a terse customer keeps only that one): the
+ * thanks or the relief is what closes the fix, so the call can end on it. Nothing new is raised.
+ */
+export const FIX_WORKED: Bank = {
+  calm: [
+    "Yes, it's working now, thank you. That's sorted.",
+    "Oh good, it's working now, thanks. That's sorted.",
+    "Yes, that did it, thank you. It's working now.",
+  ],
+  worried: [
+    "Yes, it's working now, thank you. That's a real relief.",
+    "It's working now, thank goodness. Thanks, that's sorted.",
+  ],
+  firm: [
+    "Yes, it's working now, thank you. That's sorted.",
+    "It's working now, good, thank you. That's sorted.",
+  ],
+  hot: [
+    "Okay, it's working now, thank you. That's sorted.",
+    "It's working now, finally, thank you. That's sorted.",
+  ],
+};
+export const FIX_WORKED_SIMPLE: Bank = {
+  calm: ['Yes, it is working now, thank you. It is sorted.'],
+  worried: ['Yes, it is working now, thank you. I feel better.'],
+  firm: ['Yes, it is working now, thank you. It is sorted.'],
+  hot: ['Yes, it is working now, thank you. It is sorted.'],
+};
+
+/**
+ * The engineer gave a fix before the evidence was found (or one the customer had already tried) and
+ * asked whether it works. The customer says what happened, no more: nothing in the case says why.
+ */
+export const FIX_FAILED: Bank = {
+  calm: [
+    "Hmm, I tried that and it's still the same.",
+    "I've done that, but there's no change, I'm afraid.",
+    'I tried it, but it looks exactly the same.',
+  ],
+  worried: [
+    "I tried that, but it's still the same. I'm getting a bit worried.",
+    "I did that and nothing has changed, I'm afraid.",
+  ],
+  firm: ["I've done that and it's still the same.", 'I tried it. No change.'],
+  hot: [
+    "I've done that and it's exactly the same. Nothing has changed.",
+    "I tried it and it's no better.",
+  ],
+};
+export const FIX_FAILED_SIMPLE: Bank = {
+  calm: ['I tried it. It is still the same.'],
+  worried: ['I tried it. It is still the same. I am a little worried.'],
+  firm: ['I tried it. It is still the same.'],
+  hot: ['I tried it. Nothing has changed.'],
+};
+
 export const ASSUMPTION_ACCEPTED: Bank = {
   calm: ["Oh, I hadn't thought of that. Okay."],
   worried: ["Oh. I didn't know that. Okay, that's a bit of a relief."],
@@ -1200,6 +1258,59 @@ export const CLOSING_FAREWELL_TIMED_SIMPLE: Bank = {
   ],
   firm: ['Okay. I will wait for your call {time}. Goodbye.'],
   hot: ['Okay. I will wait for your call {time}. Goodbye.'],
+};
+/**
+ * The call ended on a fix the customer has said worked, so there is no update to wait for: they
+ * thank the engineer and go. Every mood has lines that do not thank and lines that do not say
+ * goodbye, since the customer has usually just thanked them and the engineer may only be wrapping up.
+ */
+export const CLOSING_FAREWELL_RESOLVED: Bank = {
+  calm: [
+    'Thanks for your help. Goodbye.',
+    'Great, thank you. Bye for now.',
+    "That's a relief, thank you.",
+    "Brilliant, that's sorted then. Bye for now.",
+    "Good, that's fixed then.",
+  ],
+  worried: [
+    "Thank you, that's a weight off. Goodbye.",
+    'Thanks so much, I feel a lot better.',
+    'Thank you for sorting that out. Bye for now.',
+    "That's a relief. Goodbye.",
+    "That's a relief, honestly.",
+  ],
+  firm: [
+    'Good. Thank you. Goodbye.',
+    'Right, thanks for sorting it. Goodbye.',
+    'Fine. Thanks for your help.',
+    "Good. That's fixed, then.",
+  ],
+  hot: [
+    'Good. Thanks. Goodbye.',
+    "Right. That's fixed, thanks. Bye.",
+    'Good. Thanks for your help.',
+    "Right. That's what I needed.",
+  ],
+};
+export const CLOSING_FAREWELL_RESOLVED_TERSE: Bank = {
+  calm: ['Thanks, bye.', 'Great, thanks. Bye.', 'Good, thanks.'],
+  worried: ['Thanks. Bye.', 'Thank you. Goodbye.', 'Thanks, that is a relief.'],
+  firm: ['Good. Bye.', 'Right, thanks. Bye.', 'Good. Thanks.'],
+  hot: ['Fine. Bye.', 'Good. Thanks. Bye.', 'Right. Thanks.'],
+};
+export const CLOSING_FAREWELL_RESOLVED_SIMPLE: Bank = {
+  calm: [
+    'Thank you for your help. Goodbye.',
+    'Okay. Thank you. Goodbye.',
+    'Good, it is fixed. Thank you.',
+  ],
+  worried: [
+    'Thank you. I feel better now. Goodbye.',
+    'Thank you for your help.',
+    'Good. I am happy it is fixed.',
+  ],
+  firm: ['Okay. Thank you. Goodbye.', 'Good. Thank you for your help.', 'Good. It is fixed.'],
+  hot: ['Okay. Thank you. Goodbye.', 'Good. It is fixed now.'],
 };
 /** And the customer remembers what they offered to do. */
 export const CLOSING_CUSTOMER_CHECK = "And I'll ask {who} and let you know.";

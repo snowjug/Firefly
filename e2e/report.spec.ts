@@ -10,7 +10,7 @@ import {
   structureProblems,
 } from './support/a11y.ts';
 import { expect, test } from './support/fixtures.ts';
-import { GOOD_CALL, PARTIAL_CALL, SHORT_CALL } from './support/api.ts';
+import { GOOD_CALL, PARTIAL_CALL, SHORT_CALL, type CreateCallOptions } from './support/api.ts';
 import { callScreen, endCallAndOpenReport, sendTyped } from './support/call-screen.ts';
 import { expectNoRawFailureText } from './support/raw-text.ts';
 import { countText, libraryCount, libraryScenario } from './support/scenario-library.ts';
@@ -232,6 +232,7 @@ test.describe('the coaching report', () => {
   }) => {
     const labels = [
       'Summary',
+      'Outcome',
       'Call journey',
       'Scores',
       'CARE review',
@@ -1829,5 +1830,162 @@ test.describe('a partial call', () => {
     await expect(discovery).toContainText('2 of 4 hidden facts found');
     await expect(discovery.getByRole('heading', { level: 3, name: 'Found (2)' })).toBeVisible();
     await expect(discovery.getByRole('heading', { level: 3, name: 'Missed (2)' })).toBeVisible();
+  });
+});
+
+// How the call ended is read from what happened in it, never from how long it was, and tunnel vision
+// is only raised for a pattern. The calls are made through the API against the demo customer.
+test.describe('how the call ended, and tunnel vision', () => {
+  const TEAMS = 'teams-presence-stuck-away';
+  const CALM: NonNullable<CreateCallOptions['overrides']> = {
+    startingTemperature: 'calm',
+    curveballs: [],
+  };
+  // Two questions and a step settle it: the second device is the evidence, and signing it out is the fix.
+  const RESOLVED_CALL = [
+    'Hello, this is Sam from the Microsoft support team. I understand this is annoying and I will treat it as a priority. What happens on your screen?',
+    'Are you signed into Teams on any other device, like a phone or tablet?',
+    'Did you set up or change anything around the time this started?',
+    'Please sign out of Teams on the spare tablet. Is it showing green now?',
+  ];
+  // One explanation, kept to against what the customer said, with the real cause never asked about.
+  const VPN_CALL = [
+    'Hello, this is Sam from Microsoft support. What do you see?',
+    'It sounds like a VPN problem. Are you connected to the VPN?',
+    'Please disconnect the VPN and try again.',
+    "Let's reinstall the VPN client, then.",
+    'Please check the VPN settings once more.',
+  ];
+  // A long call that never gets anywhere: no explanation put forward, nothing found, nothing fixed.
+  const DRIFT_CALL = [
+    'Hello, this is Sam from Microsoft support.',
+    'Thanks for that. Could you tell me a bit more?',
+    'I see. And how long has this been going on?',
+    'Okay. Is anyone else in the team affected?',
+    'Right, thank you. What would you like to happen?',
+    'Understood. Let me note that down.',
+    'Thanks for your patience.',
+    'I appreciate that. Let me check a few things.',
+    'Still checking, bear with me.',
+    'Thanks again for waiting.',
+  ];
+  const TUNNEL_PARTS = [
+    'The explanation you chose',
+    'Why it did not hold',
+    'Alternatives never explored',
+    'A check that would tell them apart',
+    'A better question for next time',
+  ];
+  const navLink = (page: Page, name: string) =>
+    page.getByRole('navigation', { name: 'On this page' }).getByRole('link', { name });
+
+  test('a quick call that got somewhere is resolved, with the words behind each step, and is not called short', async ({
+    page,
+    api,
+  }) => {
+    const call = await api.completedCall({
+      scenarioId: TEAMS,
+      overrides: CALM,
+      lines: RESOLVED_CALL,
+    });
+    const report = call.report as CoachingReport;
+    expect(report.outcome?.status).toBe('resolved');
+    expect(report.completion.status).toBe('completed');
+    expect(report.tunnelVision ?? null).toBeNull();
+    await openReport(page, call.id);
+
+    const outcome = region(page, 'Outcome');
+    await expect(outcome).toBeVisible();
+    await expect(outcome).toContainText('Resolved');
+    const fix = outcome.getByRole('list', { name: 'To resolve it' }).getByRole('listitem');
+    await expect(fix).toHaveCount(4);
+    for (const step of await fix.all()) await expect(step).toContainText('Done');
+    await expect(
+      outcome.getByRole('list', { name: 'To agree a next step' }).getByRole('listitem'),
+    ).toHaveCount(5);
+    await expect(outcome).not.toContainText('Being on the right track');
+    await expect(navLink(page, 'Outcome')).toBeVisible();
+
+    await test.step('the words behind a step are the trainee\u2019s own, one click away', async () => {
+      const action = fix.nth(1);
+      await action.getByRole('button', { name: /Show details/ }).click();
+      await expect(action).toContainText('Please sign out of Teams on the spare tablet.');
+    });
+
+    await test.step('a short call that reached its outcome is not told it was short', async () => {
+      await expect(region(page, 'Summary')).not.toContainText(/ended early|too short/i);
+    });
+
+    await test.step('a concise investigation that found the evidence is not tunnel vision', async () => {
+      await expect(region(page, 'Tunnel vision')).toHaveCount(0);
+      await expect(navLink(page, 'Tunnel vision')).toHaveCount(0);
+    });
+  });
+
+  test('tunnel vision shows the explanation that was kept to, the alternatives never explored, the check and a better question', async ({
+    page,
+    api,
+  }) => {
+    const call = await api.completedCall({ scenarioId: TEAMS, overrides: CALM, lines: VPN_CALL });
+    const report = call.report as CoachingReport;
+    expect(report.tunnelVision?.topic).toBe('VPN');
+    expect(report.outcome?.status).toBe('unresolved');
+    await openReport(page, call.id);
+
+    const tunnel = region(page, 'Tunnel vision');
+    await expect(tunnel).toBeVisible();
+    await expect(navLink(page, 'Tunnel vision')).toBeVisible();
+    for (const part of TUNNEL_PARTS) {
+      await expect(tunnel.getByRole('heading', { level: 3, name: part })).toBeVisible();
+    }
+    await test.step('the explanation is shown in the trainee\u2019s own words, each linking to its turn', async () => {
+      await expect(tunnel).toContainText('It sounds like a VPN problem.');
+      await expect(tunnel).toContainText('Please check the VPN settings once more.');
+      await expect(tunnel.getByRole('link', { name: seeTurn }).first()).toBeVisible();
+    });
+    await test.step('what the customer said is the transcript\u2019s, and the alternatives name how much they mattered', async () => {
+      await expect(tunnel).toContainText('What the customer said pointed the other way.');
+      await expect(tunnel.locator('.rp-tunnel__alt').first()).toContainText(
+        /Critical|Important|Helpful/,
+      );
+    });
+    await test.step('it is told as coaching: a better question, and what this is not', async () => {
+      const better = report.tunnelVision?.betterQuestion as string;
+      await expect(tunnel).toContainText(better);
+      await expect(tunnel).toContainText(
+        'A short investigation that finds decisive evidence is good practice, not tunnel vision.',
+      );
+      await expect(tunnel).not.toContainText(/\bscore\b|\bfail/i);
+    });
+    // Being on the wrong track is not a closed call: the outcome says what was missing.
+    const outcome = region(page, 'Outcome');
+    await expect(outcome).toContainText('Unresolved');
+    await expect(outcome).toContainText(
+      'Being on the right track does not mean the issue is solved.',
+    );
+  });
+
+  test('a long call that got nowhere is unresolved and gets no credit for its length, and is not tunnel vision either', async ({
+    page,
+    api,
+  }) => {
+    const call = await api.completedCall({ scenarioId: TEAMS, overrides: CALM, lines: DRIFT_CALL });
+    const report = call.report as CoachingReport;
+    expect(report.outcome?.status).toBe('unresolved');
+    expect(report.completion.status).toBe('completed');
+    expect(report.tunnelVision ?? null).toBeNull();
+    await openReport(page, call.id);
+    const outcome = region(page, 'Outcome');
+    await expect(outcome).toContainText('Unresolved');
+    await expect(
+      outcome.getByRole('heading', { level: 3, name: 'What was missing' }),
+    ).toBeVisible();
+    for (const step of await outcome
+      .getByRole('list', { name: 'To resolve it' })
+      .getByRole('listitem')
+      .all()) {
+      await expect(step).toContainText('Not reached');
+    }
+    await expect(region(page, 'Tunnel vision')).toHaveCount(0);
   });
 });

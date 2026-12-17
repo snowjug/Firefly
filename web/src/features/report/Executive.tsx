@@ -20,7 +20,12 @@ import { CountUp } from './count-up.tsx';
 import { jumpToSection } from './dom.ts';
 import { SectionLink } from './evidence.tsx';
 import { ClampedText } from './parts.tsx';
-import { restsOnLimitedEvidence, summarySays } from './report-model.ts';
+import {
+  limitedEvidenceNote,
+  restsOnLimitedEvidence,
+  signalBasis,
+  summarySays,
+} from './report-model.ts';
 import './summary.css';
 
 /** The most words the summary shows before "Show more". */
@@ -45,7 +50,8 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  * Microsoft scenarios has no product, and then none is shown: the page does not guess one. A short
  * or ended-early call says so here, once, before the scores that rest on it: in the summary's own
  * words when it has them, and otherwise in a note under it. The signal is the average of the six
- * skills and is never drawn large: it is coaching, not a verdict.
+ * skills, or of the ones the call gave evidence for, and is never drawn large: it is coaching, not
+ * a verdict.
  */
 export function ExecutiveSummary({
   session,
@@ -136,15 +142,14 @@ export function ExecutiveSummary({
               text={scoreText(overallScore)}
               step={SIGNAL_STEP}
             />{' '}
-            of 5, the average of six skills.
+            of 5, the average of {signalBasis(report)}.
           </p>
         ) : says.noScore ? null : (
           <p className="rp-exec__signal">No overall practice signal: not enough evidence.</p>
         )}
         {restsOnLimitedEvidence(report) && !says.short ? (
           <MessageBar intent="info" live={false}>
-            {report.completion.note ??
-              'This call was short, so the coaching rests on limited evidence.'}
+            {limitedEvidenceNote(report)}
           </MessageBar>
         ) : null}
         <p className="rp-exec__note">

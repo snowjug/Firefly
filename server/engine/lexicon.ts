@@ -707,6 +707,27 @@ export const OFFERS_INTERIM =
   /\b(?:in the meantime|meanwhile|until (?:then|we|it(?:'s| is)|the (?:cause|fix))|for now|in the interim|temporary (?:fix|solution|workaround|way)|work ?around|stop-?gap|keep (?:working|going)|carry on (?:working|with)|you can (?:still|keep|use|work)|something (?:simple |quick )?(?:you|he|she) can try)\b/;
 
 // ---------------------------------------------------------------------------------------
+// Fixing the problem on the call, and finding out whether it worked.
+
+/**
+ * The engineer says they have done, or are doing, something to put it right themselves ("I've
+ * unlocked the account", "I'm resetting it now"). An instruction to the customer is read from the
+ * classification (`troubleshooting`); this is the engineer's own action. Looking into it, checking
+ * and updating are not fixes, so they are not here.
+ */
+export const OWN_FIX =
+  /\bi(?:'ve| have|'m| am|'ll| will|'m going to| am going to)(?: just| now| already| also| quickly| gone ahead and)* (?:unlock(?:ed|ing)?|reset(?:ting)?|restor(?:ed|ing|e)|re-?enabl\w+|enabl\w+|disabl\w+|remov\w+|clear\w*|re-?issu\w+|renew\w*|re-?appl\w+|appl(?:ied|ying|y)|grant(?:ed|ing)?|add(?:ed|ing)?|updat(?:ed|ing) (?:the|your|that|this|a)\b|chang(?:ed|ing) (?:the|your|that|this|a)\b|fix(?:ed|ing)?|release[ds]?|re-?activat\w+|re-?instat\w+|extend(?:ed|ing)?|increas(?:ed|ing)|push(?:ed|ing)|roll(?:ed|ing)? back|swap(?:ped|ping)?|re-?creat\w+|re-?sync\w*|re-?send\w*|re-?run\w*|re-?start\w*|re-?boot\w*)\b/;
+
+/**
+ * The engineer asks the customer to say whether it now works: "Is it working now?", "Does that fix
+ * it?", "Let me know if it comes back", "Try signing in again". It is only a request for a result
+ * when something has been tried (an instruction or a fix), so a question like this before anything
+ * has been tried is read as the discovery question it is.
+ */
+export const ASKS_RESULT =
+  /\b(?:(?:is|are|was|were|has|have|did|does|do) (?:it|that|this|everything|things|the [\w-]+(?: [\w-]+)?|your [\w-]+(?: [\w-]+)?|you) (?:now |still |finally |all )?(?:working|work(?:ed|ing)?|fixed|resolved|sorted|better|back|connected|signed in|signing in|green|loading|opening|syncing|showing|appearing|behaving|ok|okay|fine|right)|(?:does|did|has|have|can|could|will) (?:that|this|it) (?:now )?(?:fix|fixed|help|helped|solve|solved|resolve|resolved|sort|sorted|work|worked|make a difference|change anything)|(?:can|could|would|will) you (?:please |just )?(?:try|test|check|see|confirm|retry)\b[^.?!]{0,60}\b(?:now|again|if|whether)\b|(?:please |just )?(?:try|test|check)\b[^.?!]{0,40}\b(?:now|again)\b|let me know (?:if|whether|how|what (?:happens|you see|it says))|tell me (?:if|whether|how it goes|what (?:happens|you see|it says))|any (?:change|difference|luck|joy|better|improvement)|how (?:is|does) (?:it|that) (?:look|going|working|behaving) now|what (?:happens|do you see|does it say) (?:now|when you (?:try|do|sign|open|log))|see if (?:that|it|this)\b)\b/;
+
+// ---------------------------------------------------------------------------------------
 // Commitments: the time a promise names. The patterns above classify a sentence; this pulls out
 // the words the customer would repeat back ("by 3pm", "in an hour").
 

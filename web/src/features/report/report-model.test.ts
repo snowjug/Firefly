@@ -9,9 +9,11 @@ import {
   careCounts,
   discoveryGroups,
   factView,
+  limitedEvidenceNote,
   orderedDimensions,
   reportSections,
   restsOnLimitedEvidence,
+  signalBasis,
   skillRows,
   summarySays,
   whyFound,
@@ -44,6 +46,62 @@ describe('restsOnLimitedEvidence', () => {
       completion: { ...CALLS.strong.report.completion, evidence: 'limited' },
     };
     expect(restsOnLimitedEvidence(thin)).toBe(true);
+  });
+});
+
+describe('limitedEvidenceNote', () => {
+  it('is the report’s own note when it has one: for a short successful call, that it reached its outcome', () => {
+    const { note } = CALLS.resolved.report.completion;
+    expect(note).toMatch(/^This call reached its outcome in 4 trainee turns/);
+    expect(limitedEvidenceNote(CALLS.resolved.report)).toBe(note);
+    expect(limitedEvidenceNote(CALLS.short.report)).toBe(CALLS.short.report.completion.note);
+  });
+
+  it('never calls a short call that reached its outcome short of evidence, even with no note of its own', () => {
+    for (const name of ['resolved', 'agreed'] as const) {
+      const bare: CoachingReport = {
+        ...CALLS[name].report,
+        completion: { ...CALLS[name].report.completion, note: null },
+      };
+      expect(limitedEvidenceNote(bare), name).toBe(
+        'This call reached its outcome quickly, so it is judged on what it showed.',
+      );
+      expect(limitedEvidenceNote(bare), name).not.toMatch(/limited evidence|short/i);
+    }
+  });
+
+  it('keeps the plain note for a short call that did not reach one, or one that says nothing of how it ended', () => {
+    const plain = 'This call was short, so the coaching rests on limited evidence.';
+    const bare = (report: CoachingReport): CoachingReport => ({
+      ...report,
+      completion: { ...report.completion, note: null },
+    });
+    expect(limitedEvidenceNote(bare(CALLS.short.report))).toBe(plain);
+    expect(limitedEvidenceNote(bare(CALLS.unresolved.report))).toBe(plain);
+  });
+});
+
+describe('signalBasis', () => {
+  const scored = (scoredSkills: number | undefined): CoachingReport => ({
+    ...CALLS.strong.report,
+    summary: { ...CALLS.strong.report.summary, scoredSkills },
+  });
+
+  it('is the six skills for a report that does not say how many were scored, or says all six', () => {
+    expect(signalBasis(scored(undefined))).toBe('six skills');
+    expect(signalBasis(scored(6))).toBe('six skills');
+    expect(signalBasis(CALLS.strong.report)).toBe('six skills');
+  });
+
+  it('is the skills that had evidence when the call gave evidence for fewer, singular and plural', () => {
+    expect(signalBasis(scored(4))).toBe('4 skills that had evidence');
+    expect(signalBasis(scored(2))).toBe('2 skills that had evidence');
+    expect(signalBasis(scored(1))).toBe('1 skill that had evidence');
+    expect(signalBasis(CALLS.resolved.report)).toBe('4 skills that had evidence');
+  });
+
+  it('is never "0 skills": a count that cannot be right says all six', () => {
+    expect(signalBasis(scored(0))).toBe('six skills');
   });
 });
 
@@ -363,5 +421,50 @@ describe('reportSections', () => {
     expect(ids(CALLS.legacy.report)).not.toContain('care');
     expect(ids(CALLS.strong.report, false)).not.toContain('journey');
     expect(ids(CALLS.strong.report, false)).toContain('experience');
+  });
+
+  it('puts the outcome right after the summary, only for a report that read how the call ended', () => {
+    const [first, second, third] = reportSections(CALLS.agreed.report);
+    expect([first?.id, second?.id, third?.id]).toEqual(['summary', 'outcome', 'journey']);
+    expect(second?.label).toBe('Outcome');
+    for (const name of ['strong', 'weak', 'short', 'curveball', 'legacy'] as const) {
+      expect(ids(CALLS[name].report), name).not.toContain('outcome');
+    }
+    expect(ids(asVersion1(CALLS.resolved.report))).not.toContain('outcome');
+    // Still right after the summary when the call has no journey to show.
+    expect(ids(CALLS.agreed.report, false).slice(0, 3)).toEqual(['summary', 'outcome', 'scores']);
+  });
+
+  it('puts tunnel vision right after the discovery review, only when it was found', () => {
+    const all = ids(CALLS.tunnel.report);
+    expect(all[all.indexOf('discovery') + 1]).toBe('tunnel-vision');
+    expect(all[all.indexOf('tunnel-vision') + 1]).toBe('strengths');
+    expect(reportSections(CALLS.tunnel.report).find((s) => s.id === 'tunnel-vision')?.label).toBe(
+      'Tunnel vision',
+    );
+    expect(ids({ ...CALLS.tunnel.report, tunnelVision: null })).not.toContain('tunnel-vision');
+    expect(ids(asVersion1(CALLS.tunnel.report))).not.toContain('tunnel-vision');
+    for (const name of ['strong', 'resolved', 'agreed', 'unresolved'] as const) {
+      expect(ids(CALLS[name].report), name).not.toContain('tunnel-vision');
+    }
+  });
+
+  it('lists every part once, in page order, for a report that has all of them', () => {
+    expect(ids(CALLS.tunnel.report)).toEqual([
+      'summary',
+      'outcome',
+      'journey',
+      'scores',
+      'care',
+      'experience',
+      'discovery',
+      'tunnel-vision',
+      'strengths',
+      'improvements',
+      'next-practice',
+      'actions',
+      'transcript',
+      'about',
+    ]);
   });
 });

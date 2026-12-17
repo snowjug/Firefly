@@ -9,6 +9,8 @@ import type {
   JourneyPoint,
   Milestone,
   MilestoneId,
+  OutcomeCriterion,
+  OutcomeCriterionId,
 } from '#shared/domain/report.ts';
 import {
   CARE_LABELS,
@@ -191,6 +193,35 @@ const RULES_EVALUATOR: CoachingReport['evaluator'] = {
 
 const TRAINING_NOTE =
   'This is practice coaching for a simulated call. It is not an assessment of your performance.';
+
+// What the server says for each step of how a call ended (the labels are its own).
+const CRITERION_LABELS: Record<OutcomeCriterionId, string> = {
+  direction: 'The evidence supports the direction',
+  action: 'An appropriate action followed the evidence',
+  verification: 'The result was checked and it worked',
+  confirmation: 'The customer confirmed it',
+  'next-action': 'A next action was stated',
+  owner: 'An owner was stated',
+  'follow-up': 'A time for the next update was given',
+  accepted: 'The customer accepted the plan',
+};
+
+const criterion = (
+  id: OutcomeCriterionId,
+  met: boolean,
+  options: {
+    note?: string | null;
+    evidence?: readonly (readonly [number, string])[];
+    customerTurn?: number | null;
+  } = {},
+): OutcomeCriterion => ({
+  id,
+  label: CRITERION_LABELS[id],
+  met,
+  note: options.note ?? null,
+  evidence: (options.evidence ?? []).map(([turnIndex, quote]) => ({ turnIndex, quote })),
+  customerTurn: options.customerTurn ?? null,
+});
 
 // ---- The sessions ---------------------------------------------------------------------------
 
@@ -1669,6 +1700,785 @@ const LEGACY_REPORT: CoachingReport = {
   trainingNote: TRAINING_NOTE,
 };
 
+// ---- Call 6: a short call that was resolved (Outlook, a phone that keeps asking for a password) ----
+// Four turns, and a successful call: it is judged on what it showed, and the two skills it gave no
+// evidence for are left out of the practice signal.
+
+const RESOLVED_LINES = [
+  'Hi. Outlook on my phone keeps asking me for my password since I changed it this morning, and I cannot get to my email.',
+  "Hello Maya, this is Sam from Microsoft support. I'm sorry the email is giving you trouble. What happens when you sign in on your phone?",
+  'It just says my password is wrong, but the same password works on my laptop.',
+  'Thanks, that helps. Is your work email also signed in on another device, such as a tablet?',
+  'Yes, it is on my old tablet too, and that keeps asking for the password as well.',
+  'That old password on the tablet can keep locking the account. Please remove the account from the tablet, then sign in again on your phone. Is it working now?',
+  "Yes, it's working now, thank you. That's sorted.",
+  "I'm glad that's sorted, Maya. Is there anything else I can help with today?",
+  'No, that is all. Goodbye.',
+] as const;
+
+const RESOLVED_SCENARIO: Scenario = {
+  scenarioId: 'outlook-phone-password-prompt',
+  title: 'Phone keeps asking for the password',
+  summary:
+    'After a password change, Outlook on a phone keeps asking for the password. Another device still holds the old one.',
+  issueType: 'sign-in-access',
+  tags: ['Outlook', 'Sign-in', 'Mobile'],
+  estimatedMinutes: 5,
+  product: product('outlook', 'Sign-in'),
+  caseReference: 'FF-24-0311',
+  publicBrief: {
+    issue: 'Outlook on a phone keeps asking for the password after it was changed.',
+    impact: {
+      low: 'One person has no email on a phone.',
+      medium: 'One person cannot read email while out of the office.',
+      high: 'A manager cannot read email before a meeting.',
+    },
+    objective: 'Find what is still using the old password and get the phone signed in.',
+  },
+  persona: { name: 'Maya Chen', role: 'Account manager', organisation: 'Coho Winery' },
+  brief: {
+    situation: 'Maya Chen is an account manager at Coho Winery.',
+    goal: 'Get her phone signed in again.',
+    groundRules: [],
+  },
+  config: {
+    impact: 'low',
+    startingTemperature: 'anxious',
+    proficiency: 'intermediate',
+    style: 'terse',
+    callStage: 'first-contact',
+    difficulty: 'starter',
+    mode: 'guided',
+    curveballsEnabled: false,
+  },
+  expectedDiscoveryAreas: ['Which devices are signed in', 'What changed'],
+  coachingFocus: ['scoping-discovery', 'clarity'],
+};
+
+const RESOLVED_REPORT: CoachingReport = {
+  version: 2,
+  generatedAt: GENERATED_AT,
+  evaluator: RULES_EVALUATOR,
+  completion: {
+    status: 'completed',
+    traineeTurns: 4,
+    evidence: 'limited',
+    note: 'This call reached its outcome in 4 trainee turns, so it is judged on what it showed. Skills it gave no evidence for are left out of the practice signal.',
+  },
+  summary: {
+    overall:
+      'Resolved in 4 turns. One question about other devices found the old password on the tablet, and you checked the fix with Maya. Empathy and ownership gave no evidence, so they are left out of the signal.',
+    overallScore: 4.3,
+    scoredSkills: 4,
+    coachingFocus: ['empathy-deescalation', 'ownership-next-steps'],
+  },
+  dimensions: [
+    dimension(
+      'opening-rapport',
+      4,
+      'limited',
+      'You introduced yourself by name and team, and said you were sorry about the trouble.',
+      [
+        [2, 'this is Sam from Microsoft support'],
+        [2, "I'm sorry the email is giving you trouble"],
+      ],
+      'Confirm the customer’s name and the device early.',
+    ),
+    dimension(
+      'scoping-discovery',
+      5,
+      'sufficient',
+      'One question about another device found what was still using the old password.',
+      [[4, 'Is your work email also signed in on another device, such as a tablet?']],
+      'Keep asking what else is signed in before you try a fix.',
+    ),
+    dimension(
+      'empathy-deescalation',
+      3,
+      'insufficient',
+      'Maya stayed calm, so there was nothing to judge here.',
+      [],
+      'Name the impact when you apologise.',
+    ),
+    dimension(
+      'clarity',
+      4,
+      'sufficient',
+      'You gave the fix in two plain steps and checked that it worked.',
+      [[6, 'Please remove the account from the tablet, then sign in again on your phone.']],
+      'Say why the old password matters in one sentence.',
+    ),
+    dimension(
+      'ownership-next-steps',
+      3,
+      'insufficient',
+      'The call was fixed, so no owner or next step was needed.',
+      [],
+      'Name an owner when a fix cannot be made on the call.',
+    ),
+    dimension(
+      'closing',
+      4,
+      'sufficient',
+      'You asked whether anything else was needed once it worked.',
+      [[8, 'Is there anything else I can help with today?']],
+      'Repeat what was fixed in your last sentence.',
+    ),
+  ],
+  care: [
+    principle(
+      'communicate',
+      'developing',
+      'A clear greeting and single questions, in plain words. The call was fixed before a summary was needed.',
+      [
+        behaviour('communicate.greeting', 'Greeted the customer by name', 'shown', [
+          [2, 'Hello Maya'],
+        ]),
+        behaviour('communicate.introduction', 'Introduced themselves', 'shown', [
+          [2, 'this is Sam from Microsoft support'],
+        ]),
+        behaviour('communicate.clear-questions', 'Asked clear, single questions', 'shown', [
+          [4, 'Is your work email also signed in on another device, such as a tablet?'],
+        ]),
+        behaviour(
+          'communicate.summary',
+          'Summarised the situation',
+          'not-shown',
+          [],
+          'No recap: the call was fixed in four turns.',
+        ),
+      ],
+    ),
+    principle(
+      'accountable',
+      'limited-evidence',
+      'The call was fixed before an owner or an update time was needed.',
+      [],
+    ),
+    principle(
+      'resourceful',
+      'developing',
+      'A question about other devices found the cause. What had already been tried was not asked.',
+      [
+        behaviour('resourceful.scoping', 'Scoped the problem', 'shown', [
+          [4, 'Is your work email also signed in on another device'],
+        ]),
+        behaviour(
+          'resourceful.prior-troubleshooting',
+          'Asked what was already tried',
+          'not-shown',
+          [],
+          'Not asked in this call.',
+        ),
+      ],
+    ),
+    principle(
+      'empathetic',
+      'limited-evidence',
+      'You acknowledged the trouble once. The call was too short to see more.',
+      [
+        behaviour('empathetic.acknowledged-concern', 'Acknowledged the concern', 'shown', [
+          [2, "I'm sorry the email is giving you trouble"],
+        ]),
+      ],
+    ),
+  ],
+  cbcf: CBCF_PENDING,
+  outcome: {
+    status: 'resolved',
+    summary:
+      'Resolved: the fix followed the evidence, the result was checked, and the customer confirmed it.',
+    resolved: [
+      criterion('direction', true, {
+        note: 'Every critical check was made.',
+        evidence: [[4, 'Is your work email also signed in on another device, such as a tablet?']],
+        customerTurn: 5,
+      }),
+      criterion('action', true, {
+        note: 'A fix came after the evidence was in.',
+        evidence: [
+          [6, 'Please remove the account from the tablet, then sign in again on your phone.'],
+        ],
+      }),
+      criterion('verification', true, {
+        note: 'The customer said it worked.',
+        evidence: [[6, 'Is it working now?']],
+        customerTurn: 7,
+      }),
+      criterion('confirmation', true, {
+        note: 'The customer confirmed it.',
+        evidence: [[8, "I'm glad that's sorted, Maya."]],
+        customerTurn: 7,
+      }),
+    ],
+    agreed: [
+      criterion('direction', true, {
+        note: 'Every critical check was made.',
+        evidence: [[4, 'Is your work email also signed in on another device, such as a tablet?']],
+        customerTurn: 5,
+      }),
+      criterion('next-action', false, { note: 'No next action was stated.' }),
+      criterion('owner', false, { note: 'No owner was stated.' }),
+      criterion('follow-up', false, { note: 'No time for the next update was given.' }),
+      criterion('accepted', false, { note: 'The customer did not accept the plan.' }),
+    ],
+    missing: [],
+  },
+  strengths: [
+    {
+      dimension: 'scoping-discovery',
+      title: 'One question found the cause',
+      turnIndex: 4,
+      quote: 'Is your work email also signed in on another device, such as a tablet?',
+      whyItHelped:
+        'It pointed straight at the old password on the tablet, so the fix took one step.',
+    },
+    {
+      dimension: 'clarity',
+      title: 'Checked that the fix worked',
+      turnIndex: 6,
+      quote: 'Is it working now?',
+      whyItHelped: 'Maya confirmed it herself, so you both knew the call was done.',
+    },
+  ],
+  improvements: [
+    {
+      dimension: 'empathy-deescalation',
+      title: 'Did not ask how urgent it was',
+      turnIndex: null,
+      quote: null,
+      risk: 'Without asking what Maya needed her email for, you cannot tell how fast to move or how much to explain.',
+      betterPhrasing:
+        'Sorry about the trouble, Maya. Do you need your email for something urgent today?',
+      whyItWorks: 'It shows you heard the impact, and tells you how to pace the call.',
+    },
+  ],
+  discovery: discoveryOf([
+    fact(
+      'tablet-old-password',
+      'The old tablet still uses the old password',
+      'critical',
+      'discovered',
+      4,
+      'Is your work email also signed in on another device, such as a tablet?',
+      'The tablet kept sending the old password and locked the account.',
+      'Is the same account signed in anywhere else?',
+      'Finding it took one question, so the fix was one step.',
+    ),
+    fact(
+      'phone-app-version',
+      'The Outlook app on the phone is out of date',
+      'helpful',
+      'missed',
+      null,
+      null,
+      'The phone has not updated Outlook for three months.',
+      'Which version of Outlook is on the phone?',
+      'An old app can make a sign-in loop worse, so it is worth a look when the fix does not hold.',
+    ),
+  ]),
+  journey: journeyOf(
+    [
+      point(0, 50, 'start', 0, 'Started concerned: no email on the phone'),
+      point(2, 46, 'turn', -4),
+      point(
+        4,
+        38,
+        'turning-point',
+        -8,
+        'Asked about another device',
+        'Is your work email also signed in on another device, such as a tablet?',
+      ),
+      point(6, 20, 'turning-point', -18, 'Gave a fix and checked it', 'Is it working now?'),
+      point(8, 12, 'end', -8, 'Ended calm: the problem was fixed'),
+    ],
+    [
+      reached('greeting', 2, 'this is Sam from Microsoft support'),
+      missing('impact'),
+      reached('discovery', 4, 'Is your work email also signed in on another device'),
+      notApplicable('escalation'),
+      missing('ownership'),
+      reached('closure', 8, 'Is there anything else I can help with today?'),
+    ],
+  ),
+  curveball: null,
+  nextPractice: {
+    dimension: 'empathy-deescalation',
+    recommendation:
+      'Try a call where the customer is upset, and name the impact before you ask a question.',
+    suggestedDifficulty: 'standard',
+    suggestedScenarioId: 'entra-mfa-lockout',
+    suggestedScenarioTitle: 'Staff locked out after an MFA change',
+  },
+  trainingNote: TRAINING_NOTE,
+};
+
+// ---- Call 7: an agreed next step (the strong call, read for how it ended) ---------------------
+// The same conversation as the strong call. The evidence supported the direction and the owner, the
+// next action and the follow-up were accepted; nothing was fixed and checked yet. Its one missed fact
+// is an important one, so every critical check was made.
+
+const AGREED_REPORT: CoachingReport = {
+  ...STRONG_REPORT,
+  discovery: discoveryOf(
+    STRONG_REPORT.discovery.results.map((result) =>
+      result.factId === 'organiser-licence'
+        ? { ...result, importance: 'important' as const }
+        : result,
+    ),
+  ),
+  outcome: {
+    status: 'agreed-next-step',
+    summary:
+      'Agreed next step: the evidence supported the direction, and the customer accepted the owner, the next action and the follow-up. The problem itself was not yet fixed and checked.',
+    resolved: [
+      criterion('direction', true, {
+        note: 'Every critical check was made.',
+        evidence: [
+          [
+            6,
+            'Did anything change recently, such as a licence update or a policy change on meeting recording?',
+          ],
+        ],
+        customerTurn: 7,
+      }),
+      criterion('action', false, {
+        note: 'Nothing had been tried yet: the next step is to check where recordings are stored.',
+      }),
+      criterion('verification', false, {
+        note: 'Nothing had been tried yet, so there was nothing to check.',
+      }),
+      criterion('confirmation', false, {
+        note: 'The fix had not been confirmed as working yet.',
+      }),
+    ],
+    agreed: [
+      criterion('direction', true, {
+        note: 'Every critical check was made.',
+        evidence: [
+          [
+            6,
+            'Did anything change recently, such as a licence update or a policy change on meeting recording?',
+          ],
+        ],
+        customerTurn: 7,
+      }),
+      criterion('next-action', true, {
+        evidence: [[8, 'check where recordings are stored for your tenant']],
+      }),
+      criterion('owner', true, { evidence: [[8, "I'll take ownership of this case"]] }),
+      criterion('follow-up', true, {
+        evidence: [[10, "I'll call you back by 1 PM today"]],
+        customerTurn: 11,
+      }),
+      criterion('accepted', true, {
+        evidence: [[12, 'Does that sound right?']],
+        customerTurn: 13,
+      }),
+    ],
+    missing: [
+      'Nothing had been tried yet: the next step is to check where recordings are stored.',
+      'Nothing had been tried yet, so there was nothing to check.',
+      'The fix had not been confirmed as working yet.',
+    ],
+  },
+};
+
+// ---- Call 8: unresolved (the weak call, read for how it ended) ---------------------------------
+
+const UNRESOLVED_REPORT: CoachingReport = {
+  ...WEAK_REPORT,
+  outcome: {
+    status: 'unresolved',
+    summary:
+      'Unresolved: a critical check was not made, so the evidence did not yet support a direction.',
+    resolved: [
+      criterion('direction', false, { note: 'A critical check was not made.' }),
+      criterion('action', false, {
+        note: 'A fix was given before the evidence was in, so it was a guess.',
+      }),
+      criterion('verification', false, {
+        note: 'Nothing had been tried yet, so there was nothing to check.',
+      }),
+      criterion('confirmation', false, { note: 'The customer did not confirm it was sorted.' }),
+    ],
+    agreed: [
+      criterion('direction', false, { note: 'A critical check was not made.' }),
+      criterion('next-action', false, { note: 'No next action was stated.' }),
+      criterion('owner', false, { note: 'No owner was stated.' }),
+      criterion('follow-up', false, { note: 'No time for the next update was given.' }),
+      criterion('accepted', false, {
+        note: 'The customer did not accept the plan.',
+        customerTurn: 9,
+      }),
+    ],
+    missing: [
+      'A critical check was not made: “The problem started after yesterday’s MFA change”.',
+      'No next action was stated.',
+      'No owner was stated.',
+      'No time for the next update was given.',
+      'The customer did not accept the plan.',
+    ],
+  },
+};
+
+// ---- Call 9: tunnel vision (Teams, an explanation the customer kept ruling out) ----------------
+// The trainee settles on the VPN at the first turn, and keeps to it through three replies that say
+// there is no VPN. A critical change (a headset driver updated on Monday) was never asked about.
+
+const TUNNEL_LINES = [
+  'Hello. People on our warehouse team keep losing audio in Teams meetings. It cuts out for a few seconds and comes back.',
+  'Hello Aisha, this is Sam from Microsoft support. That sounds like the VPN dropping the connection. Are those PCs on the VPN?',
+  'No, they are on the office network. There is no VPN on those PCs at all.',
+  'I understand, but I still think it is the VPN. Could a VPN client be installed on them without you knowing?',
+  'I am quite sure there is no VPN client on them. Nobody has set one up. Can we look at something else?',
+  'Let us stay with the VPN for now, because it would explain the drops. Can you check the VPN settings on one PC?',
+  'I just told you, there is no VPN. We did get a Windows update last week, if that matters.',
+  'The VPN is still the most likely cause. Please ask your team to disconnect from the VPN and try a meeting again.',
+  'There is nothing to disconnect from. This is not helping, and I need it working before six.',
+  'I will ask the network team to look at the VPN, and I will call you tomorrow.',
+  'Tomorrow is too late. I will find someone else to help.',
+] as const;
+
+const TUNNEL_SCENARIO: Scenario = {
+  scenarioId: 'teams-audio-drops-warehouse',
+  title: 'Meeting audio drops for the warehouse team',
+  summary:
+    'Several people on a warehouse team lose audio in Teams meetings. The customer needs it working before a six o’clock handover.',
+  issueType: 'feature-not-working',
+  tags: ['Teams', 'Meetings', 'Audio'],
+  estimatedMinutes: 9,
+  product: product('teams', 'Meetings'),
+  caseReference: 'FF-24-0352',
+  publicBrief: {
+    issue: 'Audio cuts out for several people on the warehouse team during Teams meetings.',
+    impact: {
+      low: 'One person loses audio now and then.',
+      medium: 'The warehouse team cannot hold its daily handover meeting.',
+      high: 'Shift handovers across two sites are failing.',
+    },
+    objective: 'Find what changed, then agree a next step and when the customer hears back.',
+    previousContact: 'No earlier contact.',
+  },
+  persona: { name: 'Aisha Rahman', role: 'IT coordinator', organisation: 'Alpine Ski House' },
+  brief: {
+    situation: 'Aisha Rahman coordinates IT at Alpine Ski House.',
+    goal: 'Find what changed, then agree a next step.',
+    groundRules: [],
+  },
+  config: {
+    impact: 'medium',
+    startingTemperature: 'frustrated',
+    proficiency: 'intermediate',
+    style: 'demanding',
+    callStage: 'first-contact',
+    difficulty: 'standard',
+    mode: 'guided',
+    curveballsEnabled: false,
+  },
+  expectedDiscoveryAreas: ['When it started', 'What changed recently', 'Which devices'],
+  coachingFocus: ['scoping-discovery', 'empathy-deescalation'],
+};
+
+const TUNNEL_REPORT: CoachingReport = {
+  version: 2,
+  generatedAt: GENERATED_AT,
+  evaluator: RULES_EVALUATOR,
+  completion: { status: 'completed', traineeTurns: 5, evidence: 'sufficient', note: null },
+  summary: {
+    overall:
+      'Every question came back to the VPN, even after Aisha said there was none. The other things that could explain the drops were never asked about, and she left without a plan she accepted.',
+    overallScore: 1.8,
+    coachingFocus: ['scoping-discovery', 'empathy-deescalation'],
+  },
+  dimensions: [
+    dimension(
+      'opening-rapport',
+      3,
+      'sufficient',
+      'You introduced yourself by name and team, then went straight to a cause.',
+      [[2, 'this is Sam from Microsoft support']],
+      'After the introduction, ask what Aisha sees before you name a cause.',
+    ),
+    dimension(
+      'scoping-discovery',
+      1,
+      'sufficient',
+      'Every question was about the VPN. Nothing asked what changed, or when it began.',
+      [[2, 'Are those PCs on the VPN?']],
+      'Ask what changed and who is affected before you choose an explanation.',
+    ),
+    dimension(
+      'empathy-deescalation',
+      2,
+      'sufficient',
+      'You said you understood, then went back to the VPN, so Aisha did not feel heard.',
+      [[4, 'I understand, but I still think it is the VPN.']],
+      'Answer what the customer just said before you go on.',
+    ),
+    dimension(
+      'clarity',
+      2,
+      'sufficient',
+      'The request to disconnect from a VPN that did not exist could not be followed.',
+      [[8, 'Please ask your team to disconnect from the VPN and try a meeting again.']],
+      'Check that a step fits what the customer has told you.',
+    ),
+    dimension(
+      'ownership-next-steps',
+      2,
+      'sufficient',
+      'You gave a next step and a time, but the time was too late and Aisha did not accept it.',
+      [[10, 'I will call you tomorrow']],
+      'Fit the time of the next update to the customer’s deadline.',
+    ),
+    dimension(
+      'closing',
+      1,
+      'sufficient',
+      'The call ended with the customer leaving, and no recap.',
+      [],
+      'Recap what you found out and what happens next before the call ends.',
+    ),
+  ],
+  care: [
+    principle(
+      'communicate',
+      'developing',
+      'You introduced yourself, but every question came back to the VPN and no summary was given.',
+      [
+        behaviour('communicate.introduction', 'Introduced themselves', 'shown', [
+          [2, 'this is Sam from Microsoft support'],
+        ]),
+        behaviour(
+          'communicate.summary',
+          'Summarised the situation',
+          'not-shown',
+          [],
+          'No recap before the call ended.',
+        ),
+      ],
+    ),
+    principle(
+      'accountable',
+      'developing',
+      'You named a next step and a time, but the time did not fit the customer’s deadline.',
+      [
+        behaviour(
+          'accountable.update-time',
+          'Named an update time',
+          'partly',
+          [[10, 'I will call you tomorrow']],
+          'The time was too late for the customer.',
+        ),
+      ],
+    ),
+    principle(
+      'resourceful',
+      'not-yet',
+      'One explanation took every question, so the other possible causes were never asked about.',
+      [
+        behaviour(
+          'resourceful.recent-changes',
+          'Asked about recent changes',
+          'not-shown',
+          [],
+          'Not asked in this call.',
+        ),
+        behaviour(
+          'resourceful.scoping',
+          'Scoped who was affected',
+          'not-shown',
+          [],
+          'Not asked in this call.',
+        ),
+      ],
+    ),
+    principle(
+      'empathetic',
+      'not-yet',
+      'The deadline was mentioned twice and was not acknowledged either time.',
+      [
+        behaviour(
+          'empathetic.acknowledged-impact',
+          'Acknowledged the business impact',
+          'not-shown',
+          [],
+          'The six o’clock deadline was not acknowledged.',
+        ),
+      ],
+    ),
+  ],
+  cbcf: CBCF_PENDING,
+  outcome: {
+    status: 'unresolved',
+    summary:
+      'Unresolved: a critical check was not made, so the evidence did not yet support a direction.',
+    resolved: [
+      criterion('direction', false, { note: 'A critical check was not made.' }),
+      criterion('action', false, {
+        note: 'A fix was given before the evidence was in, so it was a guess.',
+      }),
+      criterion('verification', false, { note: 'The customer never said it worked.' }),
+      criterion('confirmation', false, { note: 'The customer did not confirm it was sorted.' }),
+    ],
+    agreed: [
+      criterion('direction', false, { note: 'A critical check was not made.' }),
+      criterion('next-action', true, {
+        evidence: [[10, 'I will ask the network team to look at the VPN']],
+      }),
+      criterion('owner', false, { note: 'No owner was stated.' }),
+      criterion('follow-up', true, {
+        evidence: [[10, 'I will call you tomorrow']],
+        customerTurn: 11,
+      }),
+      criterion('accepted', false, {
+        note: 'The customer did not accept the plan.',
+        customerTurn: 11,
+      }),
+    ],
+    missing: [
+      'A critical check was not made: “A headset driver was updated on Monday”.',
+      'No owner was stated.',
+      'The customer did not accept the plan.',
+    ],
+  },
+  tunnelVision: {
+    topic: 'VPN',
+    followed: [
+      { turnIndex: 2, quote: 'That sounds like the VPN dropping the connection.' },
+      { turnIndex: 4, quote: 'I still think it is the VPN.' },
+      { turnIndex: 6, quote: 'Let us stay with the VPN for now' },
+      { turnIndex: 8, quote: 'The VPN is still the most likely cause.' },
+    ],
+    basis: 'contradicted',
+    customerTurns: [3, 5, 7],
+    alternatives: [
+      {
+        factId: 'headset-driver-update',
+        label: 'A headset driver was updated on Monday',
+        importance: 'critical',
+      },
+      {
+        factId: 'windows-update',
+        label: 'A Windows update was pushed last week',
+        importance: 'important',
+      },
+      {
+        factId: 'shared-desktops',
+        label: 'All the affected PCs are shared desktops',
+        importance: 'important',
+      },
+    ],
+    check:
+      'Find out whether this holds: A headset driver was updated on Monday. If it does, it competes with “VPN”, so rule it in or out before another step aimed at “VPN”.',
+    betterQuestion:
+      'Did anything change on those PCs around Monday, such as a Windows update or a new headset driver?',
+  },
+  strengths: [
+    {
+      dimension: 'opening-rapport',
+      title: 'Introduced yourself by name and team',
+      turnIndex: 2,
+      quote: 'this is Sam from Microsoft support',
+      whyItHelped: 'Aisha knew who she was speaking to from the first reply.',
+    },
+  ],
+  improvements: [
+    {
+      dimension: 'scoping-discovery',
+      title: 'Kept to one explanation',
+      turnIndex: 6,
+      quote: 'Let us stay with the VPN for now',
+      risk: 'After Aisha said there was no VPN, staying with it closed off the other causes and used time she did not have.',
+      betterPhrasing:
+        'Thanks, that rules out the VPN. Did anything change on those PCs recently, such as an update or a driver?',
+      whyItWorks: 'It takes her answer seriously and opens the questions that were not asked.',
+    },
+    {
+      dimension: 'ownership-next-steps',
+      title: 'Offered a time that did not fit',
+      turnIndex: 10,
+      quote: 'I will call you tomorrow',
+      risk: 'Aisha needed it working before six, so a call tomorrow sounded like no help at all.',
+      betterPhrasing:
+        'I can’t promise a fix by six, but I will own this and call you by 3 PM with what I find.',
+      whyItWorks:
+        'A time inside her deadline, with an honest limit, is something she can plan around.',
+    },
+  ],
+  discovery: discoveryOf([
+    fact(
+      'headset-driver-update',
+      'A headset driver was updated on Monday',
+      'critical',
+      'missed',
+      null,
+      null,
+      'The desktop team pushed a new headset driver on Monday morning.',
+      'Did anything change on those PCs around Monday, such as a Windows update or a new headset driver?',
+      'The change lines up with when the drops began, so skipping it can send the call the wrong way.',
+    ),
+    fact(
+      'windows-update',
+      'A Windows update was pushed last week',
+      'important',
+      'missed',
+      null,
+      null,
+      'A Windows update went to all the warehouse PCs last week.',
+      'Was a Windows update pushed to those PCs recently?',
+      'An update is a common cause of a new audio fault.',
+    ),
+    fact(
+      'shared-desktops',
+      'All the affected PCs are shared desktops',
+      'important',
+      'missed',
+      null,
+      null,
+      'Every affected PC is a shared desktop used by several shifts.',
+      'Are the affected PCs shared, or does each person have their own?',
+      'Shared machines point at the machine, not the person or the network.',
+    ),
+  ]),
+  journey: journeyOf(
+    [
+      point(0, 48, 'start', 0, 'Started frustrated: audio keeps cutting out'),
+      point(2, 52, 'turn', 4),
+      point(4, 58, 'turn', 6),
+      point(
+        6,
+        66,
+        'turning-point',
+        8,
+        'Stayed with the VPN after the customer said there was none',
+        'Let us stay with the VPN for now',
+      ),
+      point(8, 74, 'turn', 8),
+      point(10, 84, 'end', 10, 'Ended escalating: the customer will find someone else'),
+    ],
+    [
+      reached('greeting', 2, 'this is Sam from Microsoft support'),
+      missing('impact'),
+      missing('discovery'),
+      notApplicable('escalation'),
+      missing('ownership'),
+      missing('closure'),
+    ],
+  ),
+  curveball: null,
+  nextPractice: {
+    dimension: 'scoping-discovery',
+    recommendation:
+      'Practise asking what changed before you settle on a cause, and asking about each possible cause once.',
+    suggestedDifficulty: 'standard',
+    suggestedScenarioId: 'onedrive-sync-stalled',
+    suggestedScenarioTitle: 'OneDrive stopped syncing for finance',
+  },
+  trainingNote: TRAINING_NOTE,
+};
+
 // ---- Building the calls ---------------------------------------------------------------------
 
 const SPECS = {
@@ -1774,6 +2584,39 @@ const SPECS = {
       4: [{ kind: 'discovery', label: 'Uncovered: The east office is hit hardest' }],
     },
   },
+  resolved: {
+    id: 'fx-resolved',
+    scenario: RESOLVED_SCENARIO,
+    lines: RESOLVED_LINES,
+    report: RESOLVED_REPORT,
+    markers: {
+      4: [{ kind: 'discovery', label: 'Uncovered: The old tablet still uses the old password' }],
+      6: [
+        {
+          kind: 'state',
+          label: 'Gave a fix and checked it',
+          detail: 'Customer temperature down (-18)',
+          delta: -18,
+        },
+      ],
+    },
+  },
+  tunnel: {
+    id: 'fx-tunnel',
+    scenario: TUNNEL_SCENARIO,
+    lines: TUNNEL_LINES,
+    report: TUNNEL_REPORT,
+    markers: {
+      6: [
+        {
+          kind: 'state',
+          label: 'Stayed with the VPN after the customer said there was none',
+          detail: 'Customer temperature up (+8)',
+          delta: 8,
+        },
+      ],
+    },
+  },
 } satisfies Record<string, CallSpec>;
 
 /** A long call: the strong call, then thirty more exchanges, so a long transcript can be checked. */
@@ -1817,6 +2660,10 @@ export const CALL_NAMES = [
   'legacy',
   'voice',
   'long',
+  'resolved',
+  'agreed',
+  'unresolved',
+  'tunnel',
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -1840,6 +2687,16 @@ const voiceSpec = (): CallSpec => ({
   spoken: [1, 2, 3, 4, 5],
 });
 
+/** The strong call, read for how it ended: an agreed next step. */
+const agreedSpec = (): CallSpec => ({ ...SPECS.strong, id: 'fx-agreed', report: AGREED_REPORT });
+
+/** The weak call, read for how it ended: unresolved. */
+const unresolvedSpec = (): CallSpec => ({
+  ...SPECS.weak,
+  id: 'fx-unresolved',
+  report: UNRESOLVED_REPORT,
+});
+
 export const CALLS: Record<CallName, CallFixture> = {
   strong: fixture('strong', SPECS.strong),
   weak: fixture('weak', SPECS.weak),
@@ -1848,6 +2705,10 @@ export const CALLS: Record<CallName, CallFixture> = {
   legacy: fixture('legacy', SPECS.legacy),
   voice: fixture('voice', voiceSpec()),
   long: fixture('long', longSpec()),
+  resolved: fixture('resolved', SPECS.resolved),
+  agreed: fixture('agreed', agreedSpec()),
+  unresolved: fixture('unresolved', unresolvedSpec()),
+  tunnel: fixture('tunnel', SPECS.tunnel),
 };
 
 /** The scenarios that exist now. Retired ones (like the legacy call's) are not in it. */
@@ -1933,11 +2794,21 @@ export const SERVER_EVALUATION_ERRORS = {
   },
 } as const;
 
-/** The same report with a different version of its optional parts, for the tests. */
+/**
+ * The same report as one saved before they were read from the call: without CARE, CBCF, milestones,
+ * how the call ended, tunnel vision or the count of skills scored. For the tests.
+ */
 export function asVersion1(report: CoachingReport): CoachingReport {
-  const { care: _care, cbcf: _cbcf, ...rest } = report;
+  const {
+    care: _care,
+    cbcf: _cbcf,
+    outcome: _outcome,
+    tunnelVision: _tunnelVision,
+    ...rest
+  } = report;
+  const { scoredSkills: _scoredSkills, ...summary } = report.summary;
   const { milestones: _milestones, ...journey } = report.journey;
-  return { ...rest, version: 1, journey };
+  return { ...rest, version: 1, summary, journey };
 }
 
 export function withReport(call: CallFixture, report: CoachingReport): SessionDTO {

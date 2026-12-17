@@ -104,7 +104,7 @@ On the server, in a local SQLite file (`data/firefly.db` by default, not encrypt
 
 **Never stored:** audio, in any form. Recognised text is stored only when it is sent as a message, as a normal trainee turn. The customer's spoken audio is generated per request and not kept.
 
-**The closing check.** In Guided practice the end dialog, "Ready to close?", asks the server whether a plan, an owner, an update time and the customer's agreement have been stated (`GET /api/sessions/:id/closing-check`). The server works it out from the stored transcript by rules alone: no model is called, nothing is stored, and the answer is four yes-or-no values.
+**The closing check.** In Guided practice the end dialog, "Ready to close?", asks the server whether a plan, an owner, an update time and the customer's agreement have been stated, and what a fix would need (evidence, an action, a checked result and the customer's confirmation), and where the call stands (`GET /api/sessions/:id/closing-check`). The server works it out from the stored transcript by rules alone: no model is called, nothing is stored, and the answer is eight yes-or-no values, whether the customer has closed the call, and the outcome (`resolved`, `agreed-next-step` or `unresolved`), with no quote and no wording from the call.
 
 **Redaction.** Obvious personal data in a trainee message (email addresses, phone numbers, card-like numbers and identifiers) is replaced with a marker before the message is saved or sent to a language model (`redactSensitive` in `shared/domain/text.ts`). It runs on recognised text after recognition, exactly as on typed text. It is pattern matching and will not catch everything. When something was removed, the call tells you.
 

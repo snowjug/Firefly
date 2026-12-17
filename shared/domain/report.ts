@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  CALL_OUTCOMES,
   CARE_BEHAVIOURS,
   CURVEBALL_TYPES,
   DIFFICULTIES,
@@ -122,6 +123,74 @@ export const MilestoneSchema = z.object({
   quote: z.string().max(300).nullable(),
 });
 
+// How the call ended, judged from what happened in it and never from how long it was. A call is
+// resolved when an appropriate action was taken, the result was checked and the customer confirmed
+// it. It is an agreed next step when the evidence supports the direction and the owner, the next
+// action and the follow-up were accepted. Otherwise a critical check or the customer's agreement is
+// missing, and it is unresolved. Every criterion carries the words that show it: the trainee's, as
+// verified quotes, and the customer's, as the number of the turn they said it in.
+export const OUTCOME_CRITERIA = [
+  'direction',
+  'next-action',
+  'owner',
+  'follow-up',
+  'accepted',
+  'action',
+  'verification',
+  'confirmation',
+] as const;
+export type OutcomeCriterionId = (typeof OUTCOME_CRITERIA)[number];
+
+export const OutcomeCriterionSchema = z.object({
+  id: z.enum(OUTCOME_CRITERIA),
+  label: z.string().min(1).max(80),
+  met: z.boolean(),
+  note: z.string().max(200).nullable(),
+  evidence: z.array(EvidenceSchema).max(2),
+  customerTurn: turnIndex.nullable(), // the customer's reply that shows it
+});
+
+export const OutcomeSchema = z.object({
+  status: z.enum(CALL_OUTCOMES),
+  summary: z.string().min(1).max(400),
+  /** What a resolution needs: the evidence, an appropriate action, a result that worked, the customer's confirmation. */
+  resolved: z.array(OutcomeCriterionSchema).max(4),
+  /** What an agreed next step needs: the evidence, a next action, an owner, a follow-up and acceptance. */
+  agreed: z.array(OutcomeCriterionSchema).max(5),
+  /** What stood between the call and the next outcome up, in plain words. Empty for a resolution. */
+  missing: z.array(z.string().min(1).max(200)).max(6),
+});
+
+// Tunnel vision: the trainee kept to one explanation after the call had given them reason to doubt
+// it. It is only ever raised for a pattern (the same explanation followed in several turns, with
+// nothing in the call to back it or the customer's words pointing the other way, and a relevant
+// alternative never asked about), never for a short investigation that found decisive evidence.
+export const TunnelVisionSchema = z.object({
+  /** The word or words the trainee kept returning to. */
+  topic: z.string().min(1).max(60),
+  /** The trainee's words where they kept to it, in call order. The first is where they settled on it. */
+  followed: z.array(EvidenceSchema).min(1).max(4),
+  /** `contradicted`: the customer's words pointed the other way. `unsupported`: nothing found backed it. */
+  basis: z.enum(['contradicted', 'unsupported']),
+  /** The customer's replies that pointed the other way, drawn whole from the transcript. */
+  customerTurns: z.array(turnIndex).max(3),
+  /** Relevant alternatives that were never asked about (never a fact the trainee found). */
+  alternatives: z
+    .array(
+      z.object({
+        factId: z.string().min(1).max(64),
+        label: z.string().min(1).max(80),
+        importance: z.enum(FACT_IMPORTANCE),
+      }),
+    )
+    .min(1)
+    .max(3),
+  /** The check that would tell those alternatives from the explanation. */
+  check: z.string().min(1).max(300),
+  /** A better question for next time. */
+  betterQuestion: z.string().min(1).max(240),
+});
+
 const CoachingReportObject = z.object({
   // Version 1 reports were saved before CARE was read from the call. Version 2 reports always
   // carry `care`, `cbcf` and `journey.milestones`.
@@ -142,11 +211,20 @@ const CoachingReportObject = z.object({
   summary: z.object({
     overall: z.string().min(1).max(1200),
     overallScore: z.number().min(1).max(5).nullable(),
+    /**
+     * How many of the six skills the overall score averages. A call that reached an outcome in a few
+     * turns is scored on the skills it gave evidence for, and the rest are left out. Absent means all six.
+     */
+    scoredSkills: z.number().int().min(1).max(6).optional(),
     coachingFocus: z.array(dimension),
   }),
   dimensions: z.array(DimensionResultSchema).length(6),
   care: z.array(CarePrincipleResultSchema).length(4).optional(),
   cbcf: CbcfStatusSchema.optional(),
+  /** How the call ended. Reports saved before outcomes were read do not have it. */
+  outcome: OutcomeSchema.optional(),
+  /** Set only when the trainee showed tunnel vision. Absent or null otherwise. */
+  tunnelVision: TunnelVisionSchema.nullable().optional(),
   strengths: z.array(StrengthSchema).max(3),
   improvements: z.array(ImprovementSchema).max(3),
   discovery: z.object({
@@ -234,6 +312,9 @@ export type CareBehaviourResult = z.infer<typeof CareBehaviourResultSchema>;
 export type CarePrincipleResult = z.infer<typeof CarePrincipleResultSchema>;
 export type CbcfStatus = z.infer<typeof CbcfStatusSchema>;
 export type Milestone = z.infer<typeof MilestoneSchema>;
+export type OutcomeCriterion = z.infer<typeof OutcomeCriterionSchema>;
+export type OutcomeReport = z.infer<typeof OutcomeSchema>;
+export type TunnelVision = z.infer<typeof TunnelVisionSchema>;
 export type StrengthItem = z.infer<typeof StrengthSchema>;
 export type ImprovementItem = z.infer<typeof ImprovementSchema>;
 export type DiscoveryResult = z.infer<typeof DiscoveryResultSchema>;

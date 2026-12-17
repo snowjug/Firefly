@@ -1,9 +1,16 @@
 import type { CoachingReport } from '#shared/domain/report.ts';
+import type { CallOutcome } from '#shared/domain/vocab.ts';
 import type { CoachedImprovement } from './improvements.ts';
 import { discoverySentence, plural, type CallView } from './parts.ts';
 import { isStretch, quoted } from './phrasing.ts';
 import type { CoachedStrength } from './strengths.ts';
 import { BUDGETS, fitWords, wordCount } from './words.ts';
+
+/** How a short call that reached its outcome is told, in a sentence of its own. */
+const REACHED: Record<Exclude<CallOutcome, 'unresolved'>, string> = {
+  resolved: 'Resolved',
+  'agreed-next-step': 'Agreed next step',
+};
 
 // The overall summary: at most three natural sentences, at most 45 words. What stood out (with a
 // short quote), the single biggest opportunity as advice about behaviour, and the discovery result
@@ -77,8 +84,10 @@ export function buildSummary(args: {
   discovery: CoachingReport['discovery'];
   strengths: CoachedStrength[];
   improvements: CoachedImprovement[];
+  /** How the call ended. A short call that reached one is not described as short of evidence. */
+  outcome?: CallOutcome;
 }): string {
-  const { call, completion, discovery, strengths, improvements } = args;
+  const { call, completion, discovery, strengths, improvements, outcome = 'unresolved' } = args;
   const n = completion.traineeTurns;
   if (n === 0) return 'No trainee turns were recorded, so there is nothing to evaluate.';
 
@@ -96,13 +105,17 @@ export function buildSummary(args: {
     const found = `${discoverySentence(discovery, call.scenario, { gap: false })} so far.`;
     return pick([intro, ...(middle.length > 0 ? [middle] : []), [found]], budget);
   }
+  // A short call that reached its outcome says so first, in place of saying it rests on limited
+  // evidence. The sentence is kept whole when the rest has to give way to the word budget.
+  const reachedShort = outcome !== 'unresolved' && completion.evidence === 'limited';
   const limit =
-    completion.evidence === 'limited'
+    completion.evidence === 'limited' && !reachedShort
       ? `, and with only ${plural(n, 'trainee turn')} this rests on limited evidence`
       : '';
   const found = [
     `${discoverySentence(discovery, call.scenario)}${limit}.`,
     `${discoverySentence(discovery, call.scenario, { gap: false })}${limit}.`,
   ];
-  return pick([standout(strength), opportunity(gap), found], budget);
+  const lead = reachedShort ? [[`${REACHED[outcome]} in ${plural(n, 'turn')}.`]] : [];
+  return pick([...lead, standout(strength), opportunity(gap), found], budget);
 }

@@ -1,0 +1,102 @@
+/* Tunnel vision: told calmly, as coaching. One explanation the trainee kept to, in their own words;
+   why it did not hold; what they never explored; a check that would tell them apart; and a better
+   question for next time. Quiet surfaces and the report's own quote style, no warning colours. The
+   better question is the one callout, in the same accent as a question worth asking. Tokens only. */
+
+.rp-tunnel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  min-inline-size: 0;
+  max-inline-size: var(--read-max);
+}
+.rp-tunnel__part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+
+/* The alternatives, one a row: what it is, and how much it mattered in a word. */
+.rp-tunnel__alts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--stroke-w) solid var(--stroke-2);
+  border-radius: var(--r-xl);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+.rp-tunnel__alt + .rp-tunnel__alt {
+  border-block-start: var(--stroke-w) solid var(--stroke-2);
+}
+.rp-tunnel__alt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  min-inline-size: 0;
+  padding: var(--sp-2) var(--sp-4);
+}
+.rp-tunnel__alt-label {
+  min-inline-size: 0;
+  font-weight: var(--fw-semibold);
+}
+
+/* The better question: a quote-style block, in words to try and not in words that were said. */
+.rp-tunnel__ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: var(--stroke-w) solid var(--status-info-border);
+  border-radius: var(--r-lg);
+  background: var(--brand-tint);
+  overflow-wrap: anywhere;
+}
+.rp-tunnel__ask-text {
+  margin: 0;
+}
+.rp-tunnel__ask-note {
+  color: var(--fg-2);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
+
+/* What this is not: so that a short, decisive investigation is never read as this. */
+.rp-tunnel__note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  max-inline-size: var(--read-max);
+  color: var(--fg-2);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
+.rp-tunnel__note .ff-icon {
+  flex: none;
+  margin-block-start: 1px;
+}
+
+@media (forced-colors: active) {
+  .rp-tunnel__alts,
+  .rp-tunnel__ask {
+    border-color: CanvasText;
+  }
+  .rp-tunnel__alt + .rp-tunnel__alt {
+    border-color: CanvasText;
+  }
+}
+
+@media print {
+  .rp-tunnel__alts {
+    overflow: visible;
+  }
+  .rp-tunnel__part,
+  .rp-tunnel__alt,
+  .rp-tunnel__ask {
+    break-inside: avoid;
+  }
+}

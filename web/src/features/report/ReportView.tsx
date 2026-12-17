@@ -12,10 +12,12 @@ import { DiscoveryReview } from './Discovery.tsx';
 import { ExecutiveSummary } from './Executive.tsx';
 import { ExperienceSection } from './Experience.tsx';
 import { NextPractice } from './NextPractice.tsx';
+import { OutcomeSection } from './Outcome.tsx';
 import { Scores } from './Scores.tsx';
 import { JumpTo, SectionNav } from './SectionNav.tsx';
 import { Timeline } from './Timeline.tsx';
 import { TranscriptReview } from './Transcript.tsx';
+import { TunnelVisionSection } from './TunnelVision.tsx';
 import { EvidenceProvider } from './evidence.tsx';
 import { evidenceTurns, turnLookup } from './evidence-model.ts';
 import { buildCallEvents } from './events-model.ts';
@@ -43,11 +45,12 @@ function PrintHeader() {
 /**
  * The coaching report: a debrief that answers what happened, how the customer's experience changed,
  * what went well, what to improve, which facts were found or missed, how CARE showed and what to
- * practise next. The call in one block with its summary, then the call journey, the six scores, the
- * CARE review, the customer's experience, the discovery review, strengths, improvement opportunities
- * with better wording, one scenario to practise next, the actions, the whole transcript and, closed,
- * what the report is. Every quote links to the turn it came from, and none is shown unless the
- * transcript says it.
+ * practise next. The call in one block with its summary, then how it ended, the call journey, the six
+ * scores, the CARE review, the customer's experience, the discovery review, tunnel vision when the
+ * call showed it, strengths, improvement opportunities with better wording, one scenario to practise
+ * next, the actions, the whole transcript and, closed, what the report is. A report saved before
+ * outcomes and tunnel vision were read from the call has neither part. Every quote links to the turn
+ * it came from, and none is shown unless the transcript says it.
  */
 export function ReportView({
   session,
@@ -82,11 +85,13 @@ export function ReportView({
               <SectionNav items={sections} />
               <JumpTo items={sections} />
               <div className="rp-main">
+                <OutcomeSection report={report} />
                 <Timeline />
                 <Scores report={report} />
                 {report.care ? <CareReview report={report} /> : null}
                 <ExperienceSection report={report} />
                 <DiscoveryReview report={report} />
+                <TunnelVisionSection report={report} />
                 <Strengths report={report} />
                 <Improvements report={report} />
                 <NextPractice session={session} report={report} index={index} />

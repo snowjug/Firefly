@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { vi } from 'vitest';
 import type {
+  CallProgressDTO,
   PublicStateDTO,
   SendMessageRequest,
   SendMessageResponse,
@@ -89,6 +90,11 @@ export class FakeServer {
 
   // What the next requests do.
   sendSteps: FailureStep[] = [];
+  /**
+   * Where the call stands, as the session and every reply say it (change it between messages to
+   * move the call on). Left undefined the server says nothing, like one that does not read it yet.
+   */
+  progress: CallProgressDTO | undefined = undefined;
   /** Messages are saved, but this many attempts fail with a retryable conflict first. */
   conflicts = 0;
   sendDelayMs = 0;
@@ -226,6 +232,10 @@ export class FakeServer {
       },
       turns: this.turns.map((turn) => ({ ...turn })),
       state: publicState(this.mood),
+      // The session says where an active call stands; a finished one has nothing left to say.
+      ...(this.progress === undefined
+        ? {}
+        : { progress: this.status === 'active' ? { ...this.progress } : null }),
       awaitingReply: this.awaitingReply(),
       evaluationPhase: null,
       evaluationError: null,
@@ -240,6 +250,7 @@ export class FakeServer {
       state: publicState(this.mood),
       redactions: redactions as SendMessageResponse['redactions'],
       turnsRemaining: Math.max(0, this.maxTurns - this.traineeTurns),
+      ...(this.progress ? { progress: { ...this.progress } } : {}),
     };
   }
 

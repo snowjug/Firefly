@@ -187,6 +187,28 @@
   grid-column: 1 / -1;
   inline-size: 60%;
 }
+/* A server that also reads how a call is resolved: after one row of its own the rows come in two groups,
+   each an item of the list under a small heading, and a quiet line says where the call stands. */
+.cw-close__group {
+  border-block-start: var(--stroke-w) solid var(--stroke-3);
+}
+.cw-close__heading {
+  padding: var(--sp-2) var(--sp-3) 0;
+  color: var(--fg-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: var(--fw-semibold);
+}
+.cw-close__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cw-closing__stands {
+  color: var(--fg-2);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
 
 .cw-settings {
   display: flex;

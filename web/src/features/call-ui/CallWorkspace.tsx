@@ -6,12 +6,14 @@ import { TipsStrip } from '../tips/index.ts';
 import type { CallActions, CallSnapshot } from '../call/contract.ts';
 import {
   briefPathFor,
+  canEndForCustomer,
   composerGate,
   customerTurnCount,
   describeCaption,
   describeConnection,
   describeControls,
   describeCustomerState,
+  describeOutcomeCue,
   describeStatus,
   isEndFailure,
   latestCustomerTurn,
@@ -30,6 +32,7 @@ import { Controls } from './Controls.tsx';
 import { CustomerStage } from './CustomerStage.tsx';
 import { EndCallDialog } from './EndCallDialog.tsx';
 import { JumpLinks } from './JumpLinks.tsx';
+import { OutcomeCue } from './OutcomeCue.tsx';
 import { Preflight } from './Preflight.tsx';
 import { Recovery, RecoveryConfirmed, useRecoveryFeedback } from './Recovery.tsx';
 import { Transcript } from './Transcript.tsx';
@@ -224,6 +227,7 @@ function Workspace({
   const [settingsOpen, setSettingsOpen] = useState(initialUi?.settingsOpen ?? false);
   const [endOpen, setEndOpen] = useState(initialUi?.endOpen ?? false);
   const [endBusy, setEndBusy] = useState(false);
+  const [closedByCustomer, setClosedByCustomer] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [notes, setNotes] = useState(initialUi?.notes ?? '');
 
@@ -323,7 +327,7 @@ function Workspace({
       alive.current = false;
     };
   }, []);
-  const confirmEnd = async () => {
+  const confirmEnd = async (): Promise<boolean> => {
     const started = performance.now();
     let opened = false;
     setEndBusy(true);
@@ -340,12 +344,47 @@ function Workspace({
       setEndBusy(false);
       if (!opened) onEndingChange?.(false);
     }
+    return opened;
   };
   const continueCall = () => {
     setEndOpen(false);
     // A failed attempt to end is not worth carrying about once the person has chosen to carry on.
     if (isEndFailure(problem)) actions.dismissProblem();
   };
+
+  // The customer closed the call: the outcome is reached, the engineer said goodbye and the customer
+  // answered. Once their last words have been heard and nothing is in flight, the screen ends the call
+  // by the road End and review takes (the same call-ended moment, the same way to the report), exactly
+  // once. A trainee who has the end dialog open has the decision, and keeps it: carrying on is not
+  // overruled by the screen. A call that goes on and is closed again is a new close.
+  const customerClosed = snapshot.progress?.closed === true;
+  const readyToEnd = canEndForCustomer({
+    progress: snapshot.progress,
+    phase,
+    stage,
+    dialogOpen: endOpen,
+    blocked: blocking !== null,
+  });
+  const endForCustomer = () => {
+    setClosedByCustomer(true);
+    // A failure to end is only ever told in the end dialog, so that is where the trainee is taken.
+    void confirmEnd().then((opened) => {
+      if (!opened && alive.current) setEndOpen(true);
+    });
+  };
+  const endForCustomerRef = useRef(endForCustomer);
+  useEffect(() => {
+    endForCustomerRef.current = endForCustomer;
+  });
+  const decided = useRef(false);
+  useEffect(() => {
+    if (!customerClosed) {
+      decided.current = false;
+    } else if (!decided.current && (endOpen || readyToEnd)) {
+      decided.current = true;
+      if (!endOpen) endForCustomerRef.current();
+    }
+  }, [customerClosed, endOpen, readyToEnd]);
   const discardCall = async () => {
     setDiscarding(true);
     try {
@@ -411,6 +450,7 @@ function Workspace({
     onNotes: setNotes,
   };
   const speaking = phase === 'customer-speaking' && !snapshot.paused;
+  const cue = describeOutcomeCue(snapshot.progress, guided);
 
   return (
     <div className="cw-root" ref={root} data-layout={layout}>
@@ -464,6 +504,7 @@ function Workspace({
             titleId={transcriptTitle}
             showInputMode={showInputMode}
           />
+          {cue ? <OutcomeCue cue={cue} /> : null}
           {guided && !(narrow && short) ? (
             // A small phone has no room for the strip beside the transcript and the dock: the
             // transcript is what the screen is for, so the strip is left out there altogether.
@@ -533,6 +574,8 @@ function Workspace({
         stateLabel={stateView?.label ?? null}
         unsaved={unsavedMessage(snapshot.turns)}
         problem={problem}
+        progress={snapshot.progress}
+        closedByCustomer={closedByCustomer && customerClosed}
         onDiscard={onDiscard ? () => void discardCall() : undefined}
         discarding={discarding}
         guided={guided}

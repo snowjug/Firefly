@@ -24,7 +24,7 @@ import type { PromptMessage, PromptRequest } from './types.ts';
 // engine's plan, the same plan the demo customer is written from. Hidden facts reach this prompt
 // only through that plan, which allows exactly what the engine decided the customer may say.
 
-export const CUSTOMER_PROMPT_VERSION = 'customer-4';
+export const CUSTOMER_PROMPT_VERSION = 'customer-5';
 export const CUSTOMER_TEMPERATURE = 0.7;
 export const CUSTOMER_MAX_TOKENS = 400;
 

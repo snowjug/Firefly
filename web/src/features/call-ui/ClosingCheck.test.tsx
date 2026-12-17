@@ -4,11 +4,16 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClosingCheckDTO } from '#shared/domain/api.ts';
 import {
+  CLOSING_CAUSE_ROW,
   CLOSING_CHECK_DEADLINE_MS,
+  CLOSING_FIX_ROWS,
   CLOSING_LEAD,
   CLOSING_ROWS,
   ClosingCheck,
+  readClosingCheck,
   readClosingChecks,
+  readClosingProgress,
+  readClosingResolution,
 } from './ClosingCheck.tsx';
 
 afterEach(() => {
@@ -20,6 +25,19 @@ const answer = (checks: Partial<ClosingCheckDTO['checks']> = {}): ClosingCheckDT
   traineeTurns: 6,
   checks: { plan: false, owner: false, updateTime: false, agreement: false, ...checks },
 });
+
+/** The answer of a server that also reads how a call is resolved. */
+const fuller = (
+  more: Pick<ClosingCheckDTO, 'resolution' | 'progress'>,
+  checks: Partial<ClosingCheckDTO['checks']> = {},
+): ClosingCheckDTO => ({ ...answer(checks), ...more });
+
+const NOTHING_FIXED = {
+  criticalChecks: true,
+  action: false,
+  verification: false,
+  confirmation: false,
+};
 
 const never = () => new Promise<ClosingCheckDTO>(() => undefined);
 
@@ -191,5 +209,189 @@ describe('reading the closing check', () => {
         checks: { plan: 1, owner: true, updateTime: true, agreement: true },
       }),
     ).toBeNull();
+  });
+
+  it('still reads an answer with only the four booleans, and has nothing more to say about it', () => {
+    expect(readClosingCheck(answer({ plan: true }))).toEqual({
+      checks: { plan: true, owner: false, updateTime: false, agreement: false },
+      resolution: null,
+      progress: null,
+    });
+    expect(readClosingCheck({ checks: { plan: true } })).toBeNull();
+  });
+
+  it('reads what a fix needs only when all four of its answers are there', () => {
+    expect(readClosingResolution({ resolution: NOTHING_FIXED })).toEqual(NOTHING_FIXED);
+    expect(
+      readClosingResolution({ resolution: { criticalChecks: true, action: true } }),
+    ).toBeNull();
+    expect(readClosingResolution({ resolution: { ...NOTHING_FIXED, action: 'yes' } })).toBeNull();
+    expect(readClosingResolution({})).toBeNull();
+    expect(readClosingResolution(null)).toBeNull();
+  });
+
+  it('reads where the call stands only when it names an outcome this knows', () => {
+    expect(readClosingProgress({ progress: { outcome: 'resolved', closed: true } })).toEqual({
+      outcome: 'resolved',
+      closed: true,
+    });
+    expect(readClosingProgress({ progress: { outcome: 'resolved' } })).toEqual({
+      outcome: 'resolved',
+      closed: false,
+    });
+    expect(readClosingProgress({ progress: { outcome: 'on-fire', closed: false } })).toBeNull();
+    expect(readClosingProgress({ progress: 'resolved' })).toBeNull();
+    expect(readClosingProgress({})).toBeNull();
+  });
+});
+
+describe('the closing check from a server that also reads how a call is resolved', () => {
+  const listOf = () => screen.findByRole('list', { name: 'Closing check' });
+  const rowsOf = (list: HTMLElement) =>
+    [...list.querySelectorAll('.cw-close__row')].map((row) => row.textContent);
+
+  it('puts one row for the evidence first, then the four rows it always had, then what a fix needs', async () => {
+    render(
+      <ClosingCheck
+        load={() =>
+          Promise.resolve(
+            fuller(
+              { resolution: NOTHING_FIXED },
+              { plan: true, owner: true, updateTime: true, agreement: false },
+            ),
+          )
+        }
+      />,
+    );
+    const list = await listOf();
+    expect(rowsOf(list)).toEqual([
+      'Evidence points to a causeDone',
+      'Plan statedDone',
+      'Owner statedDone',
+      'Update time statedDone',
+      'Customer agreement confirmedNot yet',
+      'Action takenNot yet',
+      'Result checkedNot yet',
+      'Customer confirmed it worksNot yet',
+    ]);
+    expect(CLOSING_CAUSE_ROW.label).toBe('Evidence points to a cause');
+    expect(CLOSING_FIX_ROWS.map((row) => row.label)).toEqual([
+      'Action taken',
+      'Result checked',
+      'Customer confirmed it works',
+    ]);
+  });
+
+  it('keeps the same icon and words for every row, whichever group it is in', async () => {
+    render(<ClosingCheck load={() => Promise.resolve(fuller({ resolution: NOTHING_FIXED }))} />);
+    const list = await listOf();
+    const rows = [...list.querySelectorAll('.cw-close__row')];
+    expect(rows).toHaveLength(8);
+    for (const row of rows) {
+      expect(row.querySelectorAll('svg')).toHaveLength(1);
+      expect(row.querySelector('.cw-close__state')?.textContent).toMatch(/^(Done|Not yet)$/);
+    }
+    expect(rows.filter((row) => row.classList.contains('cw-close__row--done'))).toHaveLength(1);
+  });
+
+  it('groups the rows under small headings, so a list of "Not yet" does not read as a failed one', async () => {
+    render(<ClosingCheck load={() => Promise.resolve(fuller({ resolution: NOTHING_FIXED }))} />);
+    const list = await listOf();
+    const next = within(list).getByRole('list', { name: 'Agreed next step' });
+    const fix = within(list).getByRole('list', { name: 'Fix' });
+    expect(rowsOf(next)).toHaveLength(4);
+    expect(rowsOf(fix)).toHaveLength(3);
+    // The headings are real headings below the dialog's own, and the first row has none of its own.
+    expect(within(list).getByRole('heading', { level: 3, name: 'Agreed next step' })).toBeVisible();
+    expect(within(list).getByRole('heading', { level: 3, name: 'Fix' })).toBeVisible();
+    expect(within(list).getAllByRole('heading')).toHaveLength(2);
+    expect(next).not.toContainElement(
+      within(list).getByText(CLOSING_CAUSE_ROW.label, { selector: '.cw-close__label' }),
+    );
+  });
+
+  it('says where the call stands in one neutral line, with the outcome in words', async () => {
+    for (const [outcome, said] of [
+      ['resolved', 'Where it stands: Resolved'],
+      ['agreed-next-step', 'Where it stands: Agreed next step'],
+      ['unresolved', 'Where it stands: Not agreed yet'],
+    ] as const) {
+      const { container, unmount } = render(
+        <ClosingCheck
+          load={() =>
+            Promise.resolve(
+              fuller({ resolution: NOTHING_FIXED, progress: { outcome, closed: false } }),
+            )
+          }
+        />,
+      );
+      await listOf();
+      expect(screen.getByText(said)).toBeInTheDocument();
+      expect(container.querySelectorAll('.cw-closing__stands')).toHaveLength(1);
+      unmount();
+    }
+  });
+
+  it('says where it stands even when the rows are only the four, and says nothing when the server does not', async () => {
+    const { unmount } = render(
+      <ClosingCheck
+        load={() =>
+          Promise.resolve(fuller({ progress: { outcome: 'agreed-next-step', closed: false } }))
+        }
+      />,
+    );
+    const list = await listOf();
+    expect(rowsOf(list)).toHaveLength(4);
+    expect(within(list).queryAllByRole('heading')).toHaveLength(0);
+    expect(screen.getByText('Where it stands: Agreed next step')).toBeInTheDocument();
+    unmount();
+
+    const old = render(<ClosingCheck load={() => Promise.resolve(answer({ plan: true }))} />);
+    await listOf();
+    expect(old.container.querySelector('.cw-closing__stands')).toBeNull();
+  });
+
+  it('is as calm as the four rows alone: no alert, no score, no count and nothing about what to say', async () => {
+    const { container } = render(
+      <ClosingCheck
+        load={() =>
+          Promise.resolve(
+            fuller({
+              resolution: {
+                criticalChecks: false,
+                action: false,
+                verification: false,
+                confirmation: false,
+              },
+              progress: { outcome: 'unresolved', closed: false },
+            }),
+          )
+        }
+      />,
+    );
+    await listOf();
+    expect(within(container).getAllByText('Not yet')).toHaveLength(8);
+    expect(container.querySelector('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+    // Apart from the lead line, which says it is not a score, nothing talks of one.
+    const lead = container.querySelector('.cw-closing__lead')?.textContent ?? '';
+    expect((container.textContent ?? '').replace(lead, '')).not.toMatch(
+      /should|try|say |must|score|\d/i,
+    );
+  });
+
+  it('shows the four rows as they were when the resolution it sends is not all four answers', async () => {
+    render(
+      <ClosingCheck
+        load={() =>
+          Promise.resolve({
+            ...answer({ plan: true }),
+            resolution: { criticalChecks: true, action: true },
+          } as unknown as ClosingCheckDTO)
+        }
+      />,
+    );
+    const list = await listOf();
+    expect(rowsOf(list)).toHaveLength(4);
+    expect(within(list).queryAllByRole('heading')).toHaveLength(0);
   });
 });

@@ -191,6 +191,38 @@ describe('the summary', () => {
     show('strong');
     expect(region('Summary')).not.toHaveTextContent('limited evidence');
   });
+
+  it('says the signal averages the skills the call gave evidence for, when that is fewer than six', () => {
+    show('resolved');
+    expect(region('Summary')).toHaveTextContent(
+      'Practice signal 4.3 of 5, the average of 4 skills that had evidence.',
+    );
+    expect(region('Summary')).not.toHaveTextContent('average of six skills');
+    cleanup();
+    show('strong');
+    expect(region('Summary')).toHaveTextContent('the average of six skills.');
+    expect(region('Summary')).not.toHaveTextContent('skills that had evidence');
+  });
+
+  it('says the singular for one skill, and keeps the plural right for the rest', () => {
+    const one: CoachingReport = {
+      ...CALLS.resolved.report,
+      summary: { ...CALLS.resolved.report.summary, scoredSkills: 1 },
+    };
+    showReport('resolved', one);
+    expect(region('Summary')).toHaveTextContent('the average of 1 skill that had evidence.');
+  });
+
+  it('counts a short call that reached its outcome as a successful one: no "ended early" and no short-call warning', () => {
+    show('resolved');
+    expect(screen.queryByText('Ended early')).not.toBeInTheDocument();
+    const summary = region('Summary');
+    expect(summary).toHaveTextContent(
+      'This call reached its outcome in 4 trainee turns, so it is judged on what it showed.',
+    );
+    expect(summary).not.toHaveTextContent(/short call|limited evidence|ended early|too few/i);
+    expect(CALLS.resolved.report.completion.traineeTurns).toBeLessThan(6);
+  });
 });
 
 describe('the scores', () => {
@@ -1259,6 +1291,99 @@ describe('the page as a document', () => {
     ]);
   });
 
+  it('lists the outcome right after the summary, and tunnel vision right after the discovery review, for a call that has them', () => {
+    const order = () =>
+      screen
+        .getAllByRole('region')
+        .map(
+          (r) => document.getElementById(r.getAttribute('aria-labelledby') as string)?.textContent,
+        );
+    const nav = () =>
+      within(screen.getByRole('navigation', { name: 'On this page' }))
+        .getAllByRole('link')
+        .map((l) => l.textContent);
+    show('agreed');
+    expect(order()).toEqual([
+      'Summary',
+      'Outcome',
+      'Call journey',
+      'Scores',
+      'CARE review',
+      'Customer experience',
+      'Discovery review',
+      'Strengths',
+      'Improvement opportunities',
+      'Next practice',
+      'Actions',
+      'Transcript',
+      'About this report',
+    ]);
+    expect(nav()).toEqual(order());
+    cleanup();
+    show('tunnel');
+    expect(order()).toEqual([
+      'Summary',
+      'Outcome',
+      'Call journey',
+      'Scores',
+      'CARE review',
+      'Customer experience',
+      'Discovery review',
+      'Tunnel vision',
+      'Strengths',
+      'Improvement opportunities',
+      'Next practice',
+      'Actions',
+      'Transcript',
+      'About this report',
+    ]);
+    expect(nav()).toEqual(order());
+    expect(screen.getByRole('navigation', { name: 'Jump to' })).toHaveTextContent('Tunnel vision');
+  });
+
+  it('jumps to the outcome and to tunnel vision, and puts focus on their headings', async () => {
+    const { scroll, restore } = stubScroll();
+    try {
+      show('tunnel');
+      const nav = screen.getByRole('navigation', { name: 'On this page' });
+      await userEvent.click(within(nav).getByRole('link', { name: 'Tunnel vision' }));
+      expect(screen.getByRole('heading', { level: 2, name: 'Tunnel vision' })).toHaveFocus();
+      await userEvent.click(within(nav).getByRole('link', { name: 'Outcome' }));
+      expect(screen.getByRole('heading', { level: 2, name: 'Outcome' })).toHaveFocus();
+      expect(scroll).toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('has one level-one heading and no skipped levels for the calls that read how they ended', () => {
+    for (const name of ['resolved', 'agreed', 'unresolved', 'tunnel'] as const) {
+      show(name);
+      const levels = screen.getAllByRole('heading').map((h) => Number(h.tagName.slice(1)));
+      expect(
+        levels.filter((l) => l === 1),
+        name,
+      ).toHaveLength(1);
+      levels.forEach((level, i) => {
+        if (i > 0)
+          expect(level, `${name} heading ${i}`).toBeLessThanOrEqual((levels[i - 1] as number) + 1);
+      });
+      cleanup();
+    }
+  });
+
+  it('shows no achievements, points or grades for how the call ended, and never a red status', () => {
+    for (const name of ['resolved', 'agreed', 'unresolved', 'tunnel'] as const) {
+      show(name);
+      expect(document.body.textContent, name).not.toMatch(
+        /achievement|streak|leaderboard|level up|unlocked|badge earned|\bXP\b|\d+ points\b/i,
+      );
+      const outcome = region('Outcome');
+      expect(outcome.querySelector('.ff-badge--danger, .ff-message--error'), name).toBeNull();
+      cleanup();
+    }
+  });
+
   it('leaves out the call journey when the report holds no moment, and still lists every other part', () => {
     showReport('legacy', {
       ...CALLS.legacy.report,
@@ -1368,5 +1493,21 @@ describe('an older report', () => {
     }
     expect(within(region('Scores')).getAllByRole('listitem')).toHaveLength(6);
     expect(screen.queryByRole('region', { name: 'CARE review' })).not.toBeInTheDocument();
+  });
+
+  it('has no Outcome and no Tunnel vision, in the page or in its navigation, and says all six skills', () => {
+    showReport('resolved', asVersion1(CALLS.resolved.report));
+    for (const name of ['Outcome', 'Tunnel vision']) {
+      expect(screen.queryByRole('region', { name })).not.toBeInTheDocument();
+      expect(
+        within(screen.getByRole('navigation', { name: 'On this page' })).queryByRole('link', {
+          name,
+        }),
+      ).not.toBeInTheDocument();
+    }
+    expect(region('Summary')).toHaveTextContent('the average of six skills.');
+    cleanup();
+    showReport('tunnel', asVersion1(CALLS.tunnel.report));
+    expect(screen.queryByRole('region', { name: 'Tunnel vision' })).not.toBeInTheDocument();
   });
 });

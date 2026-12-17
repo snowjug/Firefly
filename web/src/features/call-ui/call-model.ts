@@ -1,6 +1,12 @@
-import type { PublicStateDTO, SessionDTO, SessionScenarioView } from '#shared/domain/api.ts';
+import type {
+  CallProgressDTO,
+  PublicStateDTO,
+  SessionDTO,
+  SessionScenarioView,
+} from '#shared/domain/api.ts';
 import { SPEECH_LANGUAGES, type SpeechLanguage } from '#shared/domain/speech.ts';
 import {
+  CALL_OUTCOME_LABELS,
   CALL_STAGE_LABELS,
   IMPACT_LABELS,
   TEMPERATURE_BANDS,
@@ -523,6 +529,93 @@ export function unsavedMessage(turns: readonly CallTurn[]): boolean {
 
 /** Below this many of the trainee's turns, the report rests on limited evidence. */
 export const SHORT_CALL_TURNS = 6;
+
+// ---- Where the call stands ---------------------------------------------------------------------
+
+/**
+ * The call has reached an outcome: it is resolved, or a next step is agreed. A call that stopped
+ * early is only "short" when it has not, because the outcome is read from what happened in the call
+ * and never from how many messages it took.
+ */
+export function outcomeReached(progress: CallProgressDTO | null | undefined): boolean {
+  return progress?.outcome === 'resolved' || progress?.outcome === 'agreed-next-step';
+}
+
+/** The one line under the cue's title. */
+export const OUTCOME_CUE_LINE = 'You can wrap up and end the call, or keep going.';
+
+export interface OutcomeCue {
+  outcome: 'resolved' | 'agreed-next-step';
+  /** "Outcome reached: Agreed next step". */
+  title: string;
+}
+
+/**
+ * The quiet cue of Guided practice once the call has an outcome: what it is, and (in the line under
+ * it) that the trainee may wrap up or keep going. It is never shown in Assessment practice, which has
+ * no cues, and it is not a score: it says where the call stands and asks for nothing.
+ */
+export function describeOutcomeCue(
+  progress: CallProgressDTO | null | undefined,
+  guided: boolean,
+): OutcomeCue | null {
+  if (!guided || !progress || progress.outcome === 'unresolved') return null;
+  const { outcome } = progress;
+  return { outcome, title: `Outcome reached: ${CALL_OUTCOME_LABELS[outcome].label}` };
+}
+
+/** What a screen reader hears when the customer closes the call and the screen ends it. */
+export const CUSTOMER_CLOSED_SENTENCE = 'The customer closed the call. Preparing your review.';
+
+/**
+ * The phases in which the screen does not end a call for the customer: before it has begun, while a
+ * message or the customer's voice is in flight (so their goodbye is never cut off), and once it is
+ * closing.
+ */
+const HOLD_PHASES: readonly CallPhase[] = [
+  'idle',
+  'requesting-microphone',
+  'processing',
+  'transcribing',
+  'customer-speaking',
+  'ending',
+  'completed',
+];
+/**
+ * The stages that hold it too, whatever the phase says: the trainee's words are being finished or
+ * sent, the customer's reply is on its way or being said, or the line is down.
+ */
+const HOLD_STAGES: readonly CallStage[] = [
+  'endpointing',
+  'transcribing',
+  'processing',
+  'customer-speaking',
+  'retrying',
+  'offline',
+];
+
+/**
+ * Whether the screen may end the call now because the customer closed it (the outcome is reached,
+ * the engineer said goodbye and the customer answered). Only a live call that is settled: no end
+ * dialog open (the trainee is deciding), no problem that blocks the call, and nothing in flight or
+ * still being said, even while the call is paused.
+ */
+export function canEndForCustomer(input: {
+  progress: CallProgressDTO | null | undefined;
+  phase: CallPhase;
+  stage: CallStage;
+  dialogOpen: boolean;
+  blocked: boolean;
+}): boolean {
+  const { progress, phase, stage, dialogOpen, blocked } = input;
+  return (
+    progress?.closed === true &&
+    !dialogOpen &&
+    !blocked &&
+    !HOLD_PHASES.includes(phase) &&
+    !HOLD_STAGES.includes(stage)
+  );
+}
 
 export function latestCustomerTurn(turns: readonly CallTurn[]): CallTurn | undefined {
   return turns.findLast((turn) => turn.role === 'customer');

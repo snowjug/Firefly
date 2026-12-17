@@ -145,10 +145,16 @@ export function callScreen(page: Page) {
       /** The window the cards slide in. */
       deck: page.locator('.tp-deck'),
     },
-    /** The four checks of "Ready to close?" in Guided practice. */
+    /** The checks of "Ready to close?" in Guided practice. */
     closing: {
       list: page.getByRole('list', { name: 'Closing check' }),
-      rows: page.getByRole('list', { name: 'Closing check' }).getByRole('listitem'),
+      /** Every row, in the order the dialog shows them: the evidence, the agreed next step, then the fix. */
+      rows: page.getByRole('list', { name: 'Closing check' }).locator('li.cw-close__row'),
+      /** The four rows of the agreed next step, and the three of the fix. */
+      next: page.getByRole('list', { name: 'Agreed next step' }).getByRole('listitem'),
+      fix: page.getByRole('list', { name: 'Fix' }).getByRole('listitem'),
+      /** The line that says where the call stands. */
+      stands: page.locator('.cw-closing__stands'),
     },
     /** The one card that says what went wrong, what was kept and what can be done. */
     problem: {

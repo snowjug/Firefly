@@ -4,6 +4,7 @@ import type { PublicBrief, ScenarioOverrides } from './scenario.ts';
 import type { InputMode, SpeechCapabilitiesDTO } from './speech.ts';
 import type {
   BusinessImpact,
+  CallOutcome,
   CallStage,
   CommunicationStyle,
   CurveballType,
@@ -191,6 +192,8 @@ export interface SessionDTO extends SessionSummaryDTO {
   scenario: SessionScenarioView;
   turns: TurnDTO[];
   state: PublicStateDTO;
+  /** While the call is active: where it stands. Null once it has ended (the report has the outcome). */
+  progress?: CallProgressDTO | null;
   // Set when the last trainee message was saved but the customer has not replied (for example after
   // a provider failure). Resending it with this id resumes the exchange without duplicating it.
   awaitingReply: { clientMessageId: string; turnIndex: number } | null;
@@ -222,13 +225,46 @@ export interface TranscriptDTO {
 
 /**
  * A neutral look at an active call, for the moment the trainee presses End call: whether a plan, an
- * owner and a time for the next update have been stated, and whether the customer accepted them.
- * Yes or no only. It carries no quotes, no wording to use, no score and nothing about the scenario.
+ * owner and a time for the next update have been stated and the customer accepted them, and what a
+ * fix would need on top of that. Yes or no only. It carries no quotes, no wording to use, no score
+ * and nothing about the scenario.
  */
 export interface ClosingCheckDTO {
   sessionId: string;
   traineeTurns: number;
   checks: { plan: boolean; owner: boolean; updateTime: boolean; agreement: boolean };
+  /**
+   * What a resolution needs, on top of the four statements above. Left out by a server that does not
+   * read it yet.
+   * - `criticalChecks`: the evidence supports the direction (every critical check has been made).
+   * - `action`: an appropriate action was taken.
+   * - `verification`: the result was checked, and it held.
+   * - `confirmation`: the customer confirmed it.
+   */
+  resolution?: {
+    criticalChecks: boolean;
+    action: boolean;
+    verification: boolean;
+    confirmation: boolean;
+  };
+  /** Where the call stands now, read from the same answers. */
+  progress?: CallProgressDTO;
+}
+
+/**
+ * Where a live call stands, judged from what has happened in it and never from how many messages it
+ * took: `resolved` (an appropriate action, a successful check and the customer's confirmation),
+ * `agreed-next-step` (the evidence supports the direction and the owner, the next action and the
+ * follow-up were accepted) or `unresolved` (a critical check or the customer's agreement is missing).
+ */
+export interface CallProgressDTO {
+  outcome: CallOutcome;
+  /**
+   * The outcome has been reached and the call has closed naturally: the engineer said goodbye and the
+   * customer answered. The web app then ends the call for the trainee. Ending by hand is always
+   * possible, with or without this.
+   */
+  closed: boolean;
 }
 
 export interface SendMessageRequest {
@@ -244,6 +280,8 @@ export interface SendMessageResponse {
   state: PublicStateDTO;
   redactions: RedactionKind[];
   turnsRemaining: number;
+  /** Where the call stands after this exchange. Left out by a server that does not read it yet. */
+  progress?: CallProgressDTO;
 }
 
 export interface EndSessionRequest {

@@ -1,0 +1,47 @@
+/* The outcome cue of Guided practice: one calm block above the tips strip, at the foot of the
+   transcript, once the call is resolved or a next step is agreed. A quiet surface with an edge and an
+   icon, never red, never a score. It comes in with the design system's small rise and fade (screen
+   only, and not at all when motion is reduced). */
+
+.cw-outcome {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2h);
+  box-sizing: border-box;
+  padding: var(--sp-2) var(--sp-4);
+  border-block-start: var(--stroke-w) solid var(--stroke-2);
+  border-inline-start: var(--stroke-w-thick) solid var(--brand-stroke);
+  background: var(--bg-quiet);
+}
+.cw-outcome[data-outcome='resolved'] {
+  border-inline-start-color: var(--status-success-fg);
+}
+.cw-outcome__icon {
+  flex: none;
+  margin-block-start: var(--sp-0h);
+  color: var(--brand-fg);
+}
+.cw-outcome[data-outcome='resolved'] .cw-outcome__icon {
+  color: var(--status-success-fg);
+}
+.cw-outcome__copy {
+  min-inline-size: 0;
+}
+.cw-outcome__title {
+  color: var(--fg-1);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+  font-weight: var(--fw-semibold);
+}
+.cw-outcome__line {
+  color: var(--fg-2);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
+
+@media (forced-colors: active) {
+  .cw-outcome {
+    border-color: CanvasText;
+  }
+}

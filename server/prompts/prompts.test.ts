@@ -1268,4 +1268,75 @@ describe('the evaluator prompt', () => {
     });
     expect(call.curveball.strongResponse).toContain('Acknowledge the time pressure');
   });
+
+  it('tells the model how the call ended, as the application read it, and not to contradict it', async () => {
+    const input = await evaluationInput();
+    const outcome = {
+      status: 'agreed-next-step' as const,
+      missing: ['The customer did not say it worked.'],
+      tunnelVision: 'VPN',
+    };
+    const prompt = buildEvaluatorPrompt({ ...input, outcome });
+    const call = JSON.parse(prompt.messages[1]?.content ?? '{}').call;
+    expect(call.outcome).toEqual(outcome);
+    const system = prompt.messages[0]?.content ?? '';
+    expect(system).toContain('HOW THE CALL ENDED');
+    expect(system).toMatch(/Never contradict it/);
+    expect(system).toMatch(/successful call, however short/);
+    expect(system).toMatch(/not a resolution/);
+    // The model never decides tunnel vision, and is not asked for it.
+    expect(system).toMatch(/You never decide that/);
+    expect(system).not.toMatch(/"tunnelVision"/);
+    // Without a reading, nothing is claimed.
+    const none = JSON.parse(buildEvaluatorPrompt(input).messages[1]?.content ?? '{}').call;
+    expect(none.outcome).toBeUndefined();
+  });
+});
+
+describe('the customer prompt: a fix, and a call that is settled', () => {
+  const fresh = makeScenario({ startingTemperature: 'calm', style: 'talkative', curveballs: [] });
+  const upTo = [
+    "Hi, thanks for calling. My name is Sam. What's been happening?",
+    'Can you read me exactly what the screen says?',
+    'Is your work email also signed in on your phone or another device?',
+  ];
+
+  it('tells the model the fix worked, when it followed the evidence and the engineer asked', async () => {
+    const ctx = await lastContext(
+      [...upTo, 'Please remove the old password from your phone. Is it working now?'],
+      fresh,
+    );
+    const reply = replySection(systemOf(ctx));
+    expect(reply).toMatch(/It did: say so plainly and thank them/);
+    expect(reply).toMatch(/Do not raise a new problem/);
+    expect(reply).not.toMatch(/Say you will try it/);
+  });
+
+  it('tells the model nothing changed, and not to guess why, for a fix before the evidence', async () => {
+    const ctx = await lastContext(
+      ["Hi, I'm Sam.", 'Please restart your laptop. Is it working now?'],
+      fresh,
+    );
+    const reply = replySection(systemOf(ctx));
+    expect(reply).toMatch(/It made no difference/);
+    expect(reply).toMatch(/do not guess why/i);
+  });
+
+  it('keeps the model from raising anything new once the call is settled', async () => {
+    const [ctx] = await captureContexts(fresh, ['Hello, how are you?']);
+    const open = replySection(systemOf(ctx as CustomerGenerationContext));
+    expect(open).not.toMatch(/The problem is settled/);
+    const settled = replySection(
+      systemOf({ ...(ctx as CustomerGenerationContext), settled: true }),
+    );
+    expect(settled).toMatch(/The problem is settled/);
+    expect(settled).toMatch(/Raise no new problem, concern, belief or request/);
+    // A call that ended on a fix has nothing left to wait for.
+    const fixed = replySection(
+      systemOf({ ...(ctx as CustomerGenerationContext), settled: true, resolved: true }),
+    );
+    expect(fixed).toMatch(/The problem is fixed and you have said so/);
+    expect(fixed).toMatch(/do not ask for an update/);
+    expect(fixed).not.toMatch(/The problem is settled/);
+  });
 });

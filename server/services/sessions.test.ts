@@ -301,3 +301,127 @@ describe('how a customer turn should sound', () => {
     expect(service.getSpeakableTurn(PROFILE, id, 5).recovering).toBe(false);
   });
 });
+
+describe('a call that reaches its outcome', () => {
+  const GREET = "Hi, thanks for calling. My name is Sam. What's been happening?";
+  const MESSAGE = 'Can you read me exactly what the screen says?';
+  const DEVICES = 'Is your work email also signed in on your phone or another device?';
+  const FIX = 'Please remove the old password from your phone. Is it working now?';
+
+  // A calm customer, and no curveball to get in the way of the call.
+  const start = () => {
+    const h = harness();
+    const call = h.service.createSession(PROFILE, {
+      scenarioId: FIXTURE_ID,
+      overrides: { startingTemperature: 'calm', style: 'talkative', curveballs: [] },
+    });
+    let sent = 0;
+    const say = (text: string) =>
+      h.service.sendMessage(PROFILE, call.id, {
+        text,
+        clientMessageId: `message-${String((sent += 1)).padStart(4, '0')}`,
+      });
+    return { ...h, call, say };
+  };
+
+  it('says where the call stands after every message, and when it has closed', async () => {
+    const { service, call, say } = start();
+    expect(service.getSession(PROFILE, call.id).progress).toEqual({
+      outcome: 'unresolved',
+      closed: false,
+    });
+    expect((await say(GREET)).progress).toEqual({ outcome: 'unresolved', closed: false });
+    await say(MESSAGE);
+    // The evidence is in, but nothing has been fixed yet: right track, not a solved problem.
+    expect((await say(DEVICES)).progress).toEqual({ outcome: 'unresolved', closed: false });
+    const fixed = await say(FIX);
+    expect(fixed.customerTurn.text).toMatch(/working now/i);
+    expect(fixed.progress).toEqual({ outcome: 'resolved', closed: false });
+    // Saying goodbye, and the customer answering it, closes the call naturally.
+    const goodbye = await say('Glad that is sorted. Goodbye, and take care.');
+    expect(goodbye.progress).toEqual({ outcome: 'resolved', closed: true });
+    // A fix that worked leaves nothing to wait for, so the customer does not ask for an update.
+    expect(goodbye.customerTurn.text).not.toMatch(/wait|update|hear from/i);
+    expect(service.getSession(PROFILE, call.id).progress?.closed).toBe(true);
+  });
+
+  it('is the same reading the closing check gives, with what a fix needs', async () => {
+    const { service, call, say } = start();
+    for (const line of [GREET, MESSAGE, DEVICES]) await say(line);
+    expect(service.getClosingCheck(PROFILE, call.id)).toMatchObject({
+      traineeTurns: 3,
+      resolution: {
+        criticalChecks: true,
+        action: false,
+        verification: false,
+        confirmation: false,
+      },
+      progress: { outcome: 'unresolved', closed: false },
+    });
+    await say(FIX);
+    expect(service.getClosingCheck(PROFILE, call.id)).toMatchObject({
+      resolution: { criticalChecks: true, action: true, verification: true, confirmation: true },
+      progress: { outcome: 'resolved' },
+    });
+  });
+
+  it('is a completed call with an outcome when it ends after a few messages, however short', async () => {
+    const { service, call, say } = start();
+    for (const line of [GREET, MESSAGE, DEVICES, FIX]) await say(line);
+    // The trainee presses End and review straight away: no wrap-up, four messages.
+    await service.endSession(PROFILE, call.id);
+    await service.settle(call.id);
+    const done = service.getSession(PROFILE, call.id);
+    expect(done.status).toBe('completed');
+    expect(done.completion).toBe('completed');
+    expect(done.progress ?? null).toBeNull();
+    expect(done.report?.outcome?.status).toBe('resolved');
+    expect(done.report?.completion.status).toBe('completed');
+    expect(done.overallScore).not.toBeNull();
+  });
+
+  it('still calls a short call that got nowhere ended early', async () => {
+    const { service, call, say } = start();
+    for (const line of [GREET, 'Okay, I have to go now.']) await say(line);
+    await service.endSession(PROFILE, call.id);
+    await service.settle(call.id);
+    const done = service.getSession(PROFILE, call.id);
+    expect(done.completion).toBe('ended-early');
+    expect(done.report?.outcome?.status).toBe('unresolved');
+  });
+
+  it('says nothing changed for a fix that came before the evidence, and is not resolved', async () => {
+    const { service, call, say } = start();
+    await say(GREET);
+    const guess = await say('Please restart your laptop. Is it working now?');
+    expect(guess.customerTurn.text).not.toMatch(/working now/i);
+    expect(guess.progress?.outcome).toBe('unresolved');
+    await say(MESSAGE);
+    await say(DEVICES);
+    expect(service.getSession(PROFILE, call.id).progress?.outcome).toBe('unresolved');
+  });
+
+  it('keeps the customer from raising a new problem once the call is settled', async () => {
+    const h = harness();
+    const call = h.service.createSession(PROFILE, {
+      scenarioId: FIXTURE_ID,
+      overrides: { startingTemperature: 'angry', style: 'demanding' },
+    });
+    let sent = 0;
+    const say = (text: string) =>
+      h.service.sendMessage(PROFILE, call.id, {
+        text,
+        clientMessageId: `message-${String((sent += 1)).padStart(4, '0')}`,
+      });
+    for (const line of [GREET, MESSAGE, DEVICES]) await say(line);
+    const fixed = await say(FIX);
+    expect(fixed.progress?.outcome).toBe('resolved');
+    const stored = h.repo.getSession(call.id, PROFILE);
+    const raisedBefore = stored?.runtime.firedCurveballs.length ?? 0;
+    for (const line of ['Is there anything else I can help with?', 'Right. Take care. Goodbye.']) {
+      await say(line);
+    }
+    const after = h.repo.getSession(call.id, PROFILE);
+    expect(after?.runtime.firedCurveballs.length ?? 0).toBe(raisedBefore);
+  });
+});

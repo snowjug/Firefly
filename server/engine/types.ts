@@ -2,7 +2,12 @@ import type { TurnClassification } from '#shared/domain/classification.ts';
 import type { EffectiveScenario } from '#shared/domain/config.ts';
 import type { CoachingReport } from '#shared/domain/report.ts';
 import type { CustomerState, StateEvent } from '#shared/domain/state.ts';
-import type { Difficulty, DimensionId, DiscoveryIntent } from '#shared/domain/vocab.ts';
+import type {
+  CallOutcome,
+  Difficulty,
+  DimensionId,
+  DiscoveryIntent,
+} from '#shared/domain/vocab.ts';
 
 // Types shared by the simulation engine, the evaluator and the session pipeline.
 
@@ -107,6 +112,23 @@ export interface EngineRuntime {
   misunderstandings: Misunderstanding[];
   /** The ids (see `toldKnownFacts`, and hidden-fact ids) of what the customer said in their last reply. */
   lastToldIds: string[];
+  /**
+   * Something the engineer gave the customer to do, or did themselves, that the customer has not
+   * yet been asked about. `fits` when it came after every critical fact was found (see
+   * `direction.ts`) and was not something the customer had already tried; `misfit` when it did not.
+   * It stays until the engineer asks whether it worked, and the customer then says so (see
+   * `Reaction`: `fix-worked`, `fix-failed`).
+   */
+  pendingFix: 'fits' | 'misfit' | null;
+}
+
+/** What the application read from a finished call about how it ended and whether one idea took over. */
+export interface ReadOutcome {
+  status: CallOutcome;
+  /** What stood between the call and the next outcome up, in plain words. */
+  missing: string[];
+  /** The explanation the trainee kept to against the evidence, if any: only its name. */
+  tunnelVision: string | null;
 }
 
 export interface EvaluationInput {
@@ -118,7 +140,13 @@ export interface EvaluationInput {
   discovery: DiscoveryMap;
   startState: CustomerState;
   finalState: CustomerState;
-  endedEarly: boolean; // the trainee ended before a natural close (no wrap-up)
+  endedEarly: boolean; // the trainee ended before a natural close and before any outcome was reached
+  /**
+   * How the call ended, as the application read it from the transcript (see `outcome.ts` in the
+   * evaluator). Given to a model that writes coaching so that its words agree with it; the rules
+   * evaluator reads the call itself and does not use this. Left out, nothing was read yet.
+   */
+  outcome?: ReadOutcome;
   durationSeconds: number;
   provider: { kind: 'mock' | 'azure-openai' | 'openai-compatible' | 'gemini'; label: string };
   // Library summary used to suggest what to practise next.

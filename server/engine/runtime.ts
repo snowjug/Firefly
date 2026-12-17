@@ -22,5 +22,6 @@ export function normaliseRuntime(stored: EngineRuntime): EngineRuntime {
     misunderstandings: old.misunderstandings ?? [],
     lastToldIds: old.lastToldIds ?? [],
     closingAtTurn: old.closingAtTurn ?? 0,
+    pendingFix: old.pendingFix ?? null,
   };
 }

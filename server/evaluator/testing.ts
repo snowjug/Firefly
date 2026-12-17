@@ -531,6 +531,9 @@ export function citedQuotes(
       for (const e of b.evidence) out.push({ where: `care ${b.id}`, ...e });
   for (const m of report.journey.milestones ?? [])
     if (m.quote) out.push({ where: `milestone ${m.id}`, turnIndex: m.turnIndex, quote: m.quote });
+  for (const c of [...(report.outcome?.resolved ?? []), ...(report.outcome?.agreed ?? [])])
+    for (const e of c.evidence) out.push({ where: `outcome ${c.id}`, ...e });
+  for (const e of report.tunnelVision?.followed ?? []) out.push({ where: 'tunnel vision', ...e });
   return out;
 }
 

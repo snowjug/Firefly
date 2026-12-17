@@ -49,11 +49,11 @@ describe('evaluateWithRules: contract', () => {
     expect(report.evaluator).toEqual({
       kind: 'rules',
       name: 'Firefly rules evaluator',
-      version: 'rules-2.0.0',
+      version: 'rules-2.1.0',
       providerLabel: 'Demo mode (no live model)',
     });
     expect(EVALUATOR_NAME).toBe('Firefly rules evaluator');
-    expect(EVALUATOR_VERSION).toBe('rules-2.0.0');
+    expect(EVALUATOR_VERSION).toBe('rules-2.1.0');
     expect(report.generatedAt).toBe(NOW.toISOString());
     expect(report.dimensions.map((d) => d.id)).toEqual([...DIMENSION_IDS]);
   });

@@ -116,6 +116,8 @@ const MUST_REACT: ReadonlySet<Reaction> = new Set<Reaction>([
   'summary-wrong',
   'echo',
   'plan-accepted',
+  'fix-worked',
+  'fix-failed',
 ]);
 
 const fill = (template: string, values: Record<string, string>): string =>
@@ -408,6 +410,10 @@ export function composeCustomerReply(ctx: CustomerGenerationContext): ComposeRes
         return { text: say(P.SELF_CORRECTION) };
       case 'instruction':
         return { text: say(P.INSTRUCTION, P.INSTRUCTION_SIMPLE) };
+      case 'fix-worked':
+        return { text: say(P.FIX_WORKED, P.FIX_WORKED_SIMPLE) };
+      case 'fix-failed':
+        return { text: say(P.FIX_FAILED, P.FIX_FAILED_SIMPLE) };
       case 'closing':
         return null;
     }
@@ -686,16 +692,25 @@ export function composeCustomerReply(ctx: CustomerGenerationContext): ComposeRes
         line = sayClosing(P.CLOSING_NOTHING_MORE, P.CLOSING_NOTHING_MORE_SIMPLE);
       }
     } else {
-      // The engineer is wrapping up or saying goodbye. Only a goodbye is answered with one.
+      // The engineer is wrapping up or saying goodbye. Only a goodbye is answered with one. After a
+      // fix that worked there is no update to wait for, unless the engineer gave a time to expect one.
       const goodbye = plan.close === 'farewell';
       const bank = terse
         ? time
           ? P.CLOSING_FAREWELL_TIMED_TERSE
-          : P.CLOSING_FAREWELL_TERSE
+          : ctx.resolved
+            ? P.CLOSING_FAREWELL_RESOLVED_TERSE
+            : P.CLOSING_FAREWELL_TERSE
         : time
           ? P.CLOSING_FAREWELL_TIMED
-          : P.CLOSING_FAREWELL;
-      const simpleBank = time ? P.CLOSING_FAREWELL_TIMED_SIMPLE : P.CLOSING_FAREWELL_SIMPLE;
+          : ctx.resolved
+            ? P.CLOSING_FAREWELL_RESOLVED
+            : P.CLOSING_FAREWELL;
+      const simpleBank = time
+        ? P.CLOSING_FAREWELL_TIMED_SIMPLE
+        : ctx.resolved
+          ? P.CLOSING_FAREWELL_RESOLVED_SIMPLE
+          : P.CLOSING_FAREWELL_SIMPLE;
       line = withTime(
         sayClosing(
           goodbye ? bank : withoutGoodbye(bank),

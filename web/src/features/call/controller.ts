@@ -1,4 +1,9 @@
-import type { PublicStateDTO, SendMessageResponse, SessionDTO } from '#shared/domain/api.ts';
+import type {
+  CallProgressDTO,
+  PublicStateDTO,
+  SendMessageResponse,
+  SessionDTO,
+} from '#shared/domain/api.ts';
 import {
   DEFAULT_SPEECH_LANGUAGE,
   SPEECH_LANGUAGES,
@@ -130,6 +135,7 @@ interface Store {
   confirmed: CallTurn[];
   customerState: PublicStateDTO | null;
   stateHistory: CallStatePoint[];
+  progress: CallProgressDTO | null;
   turnsRemaining: number | null;
   interim: string;
   micLevel: number;
@@ -173,6 +179,7 @@ export function createCallController(
       confirmed: [],
       customerState: null,
       stateHistory: [],
+      progress: null,
       turnsRemaining: null,
       interim: '',
       micLevel: 0,
@@ -265,6 +272,7 @@ export function createCallController(
       turns: turnsView(),
       customerState: store.customerState,
       stateHistory: store.stateHistory,
+      progress: store.progress,
       problem: problemView(),
       hint: machine.hint ? hintText(machine.hint) : null,
       elapsedSeconds: store.elapsed,
@@ -865,6 +873,8 @@ export function createCallController(
       statePoint(response.customerTurn.index, response.state),
     );
     store.turnsRemaining = response.turnsRemaining;
+    // A server that does not say where the call stands leaves the last answer as it was.
+    if (response.progress) store.progress = response.progress;
   }
 
   // ---- the customer's voice --------------------------------------------------------------
@@ -1147,6 +1157,7 @@ export function createCallController(
     store.confirmed = turnsFromSession(session);
     store.customerState = session.state;
     store.stateHistory = initialStateHistory(session);
+    store.progress = session.progress ?? null;
     store.turnsRemaining = max === null ? null : Math.max(0, max - session.traineeTurns);
     store.loading = false;
     store.loadProblem = null;

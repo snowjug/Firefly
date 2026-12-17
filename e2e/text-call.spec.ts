@@ -1,6 +1,7 @@
 import { expect, test } from './support/fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { CoachingReport } from '../shared/domain/report.ts';
+import type { CreateCallOptions } from './support/api.ts';
 import {
   STATUS,
   callScreen,
@@ -538,7 +539,7 @@ test.describe('Ready to close? in Guided practice', () => {
     "I'll own this and update you by 3 PM.",
   ];
 
-  test('shows four neutral rows from what was said, in words, and the usual actions are all there at once', async ({
+  test('shows neutral rows from what was said, in words, and the usual actions are all there at once', async ({
     page,
     api,
   }) => {
@@ -548,24 +549,42 @@ test.describe('Ready to close? in Guided practice', () => {
     await expect(page.getByRole('dialog', { name: 'Ready to close?' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'End the call?' })).toHaveCount(0);
 
-    await test.step('the four rows, each an icon and the words Done or Not yet', async () => {
-      await expect(screen.closing.rows).toHaveCount(4);
-      await expect(screen.closing.rows.nth(0)).toHaveText(/^Plan stated\s*(?:Done|Not yet)$/);
-      await expect(screen.closing.rows.nth(1)).toHaveText(/^Owner stated\s*(?:Done|Not yet)$/);
-      await expect(screen.closing.rows.nth(2)).toHaveText(
+    await test.step('the rows, each an icon and the words Done or Not yet', async () => {
+      // One for the evidence, four for the agreed next step and three for the fix.
+      await expect(screen.closing.rows).toHaveCount(8);
+      await expect(screen.closing.rows.nth(0)).toHaveText(
+        /^Evidence points to a cause\s*(?:Done|Not yet)$/,
+      );
+      await expect(screen.closing.next).toHaveCount(4);
+      await expect(screen.closing.next.nth(0)).toHaveText(/^Plan stated\s*(?:Done|Not yet)$/);
+      await expect(screen.closing.next.nth(1)).toHaveText(/^Owner stated\s*(?:Done|Not yet)$/);
+      await expect(screen.closing.next.nth(2)).toHaveText(
         /^Update time stated\s*(?:Done|Not yet)$/,
       );
-      await expect(screen.closing.rows.nth(3)).toHaveText(
+      await expect(screen.closing.next.nth(3)).toHaveText(
         /^Customer agreement confirmed\s*(?:Done|Not yet)$/,
+      );
+      await expect(screen.closing.fix).toHaveCount(3);
+      await expect(screen.closing.fix.nth(0)).toHaveText(/^Action taken\s*(?:Done|Not yet)$/);
+      await expect(screen.closing.fix.nth(1)).toHaveText(/^Result checked\s*(?:Done|Not yet)$/);
+      await expect(screen.closing.fix.nth(2)).toHaveText(
+        /^Customer confirmed it works\s*(?:Done|Not yet)$/,
       );
       for (const row of await screen.closing.rows.all()) {
         await expect(row.locator('svg')).toHaveCount(1);
       }
     });
 
-    await test.step('what was said is what is read: an owner and a time were stated', async () => {
-      await expect(screen.closing.rows.nth(1)).toContainText('Done');
-      await expect(screen.closing.rows.nth(2)).toContainText('Done');
+    await test.step('what was said is what is read: an owner and a time were stated, and no fix was given', async () => {
+      await expect(screen.closing.next.nth(1)).toContainText('Done');
+      await expect(screen.closing.next.nth(2)).toContainText('Done');
+      await expect(screen.closing.fix.nth(0)).toContainText('Not yet');
+    });
+
+    await test.step('one line says where the call stands, in words', async () => {
+      await expect(screen.closing.stands).toHaveText(
+        /^Where it stands: (?:Not agreed yet|Agreed next step|Resolved)$/,
+      );
     });
 
     await test.step('it is neutral: nothing red, no score, nothing about what to say', async () => {
@@ -608,7 +627,7 @@ test.describe('Ready to close? in Guided practice', () => {
     await converse(screen, GUIDED_CLOSE.slice(0, 1));
     await screen.endCall.click();
     await expect(page.getByRole('dialog', { name: 'Ready to close?' })).toBeVisible();
-    await expect(screen.closing.rows).toHaveCount(4);
+    await expect(screen.closing.rows).toHaveCount(8);
     const lead = screen.endDialog.getByText(
       'What the call has covered so far. This is not a score.',
     );
@@ -724,6 +743,122 @@ test.describe('Ready to close? in Guided practice', () => {
     await expect(screen.closing.list).toHaveCount(0);
     await expect(page.locator('.cw-close')).toHaveCount(0);
     expect(asked).toEqual([]);
+  });
+});
+
+// A call is judged on what happened in it, never on how long it was. This one is settled by two
+// questions and a step: a second device is signed in (the evidence), signing it out is the fix, and
+// the customer says the status is green.
+test.describe('Ending a call on its outcome', () => {
+  const TEAMS = 'teams-presence-stuck-away';
+  const CALM: NonNullable<CreateCallOptions['overrides']> = {
+    startingTemperature: 'calm',
+    curveballs: [],
+  };
+  const FIXED = [
+    'Hello, this is Sam from the Microsoft support team. I understand this is annoying and I will treat it as a priority. What happens on your screen?',
+    'Are you signed into Teams on any other device, like a phone or tablet?',
+    'Did you set up or change anything around the time this started?',
+    'Please sign out of Teams on the spare tablet. Is it showing green now?',
+  ];
+  const GOODBYE = 'Glad that is sorted. Goodbye, and take care.';
+
+  test('says so quietly once there is an outcome, and ends the call by itself only after a goodbye the customer answered', async ({
+    page,
+    api,
+  }) => {
+    const { call, screen } = await startTypedCall(page, api, {
+      scenarioId: TEAMS,
+      mode: 'guided',
+      overrides: CALM,
+    });
+    const cue = page.getByText('Outcome reached: Resolved');
+    await converse(screen, FIXED.slice(0, 3));
+    // The evidence is in, but nothing has been fixed: being on the right track is not a solved call.
+    await expect(cue).toHaveCount(0);
+
+    await converse(screen, FIXED.slice(3), 7);
+    await expect(cue).toBeVisible();
+    await expect(page.getByText('You can wrap up and end the call, or keep going.')).toBeVisible();
+    // The cue asks for nothing, and nothing ends by itself: the customer has not been told goodbye.
+    await expect(screen.endDialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/calls/${call.id}`));
+    await expect(screen.endCall).toBeEnabled();
+
+    await sendTyped(screen, GOODBYE);
+    await expect(page).toHaveURL(new RegExp(`/sessions/${call.id}/report$`), { timeout: 30_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Coaching report' })).toBeVisible({
+      timeout: 30_000,
+    });
+    const outcome = page.getByRole('region', { name: 'Outcome', exact: true });
+    await expect(outcome).toContainText('Resolved');
+    const report = (await api.session(call.id)).report as CoachingReport;
+    expect(report.outcome?.status).toBe('resolved');
+    expect(report.completion.status).toBe('completed');
+  });
+
+  test('never ends a call the customer has not closed, calls a quick call that got somewhere a success, and says where the call stands', async ({
+    page,
+    api,
+  }) => {
+    const { call, screen } = await startTypedCall(page, api, {
+      scenarioId: TEAMS,
+      mode: 'guided',
+      overrides: CALM,
+    });
+    await converse(screen, FIXED);
+    // Wrapping up and asking whether there is anything else is not a goodbye: the call is still theirs.
+    await converse(screen, ['Great. Is there anything else I can help with?'], 9);
+    await expect(page).toHaveURL(new RegExp(`/calls/${call.id}`));
+    await expect(screen.endDialog).toHaveCount(0);
+
+    await screen.endCall.click();
+    await expect(screen.endDialog).toBeVisible();
+    await expect(screen.closing.stands).toHaveText('Where it stands: Resolved');
+    // The evidence and the whole fix are covered. No owner or time was agreed, and that is not asked of a fix.
+    await expect(screen.closing.rows.nth(0)).toContainText('Done');
+    for (const row of await screen.closing.fix.all()) await expect(row).toContainText('Done');
+    // Five messages is fewer than a call needs to be judged on length alone, and it is not called
+    // short: it reached its outcome.
+    await expect(screen.endDialog).not.toContainText('A short call');
+    await screen.endDialog.getByRole('button', { name: 'End and review' }).click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${call.id}/report$`), { timeout: 30_000 });
+  });
+
+  test('Assessment practice has no cue, and a call that is closed ends on its own there too', async ({
+    page,
+    api,
+  }) => {
+    const { call, screen } = await startTypedCall(page, api, {
+      scenarioId: TEAMS,
+      mode: 'immersive',
+      overrides: CALM,
+    });
+    await converse(screen, FIXED);
+    await expect(page.getByText(/Outcome reached/)).toHaveCount(0);
+    await sendTyped(screen, GOODBYE);
+    await expect(page).toHaveURL(new RegExp(`/sessions/${call.id}/report$`), { timeout: 30_000 });
+  });
+
+  test('keeps the manual End call, and never ends a goodbye that came before anything was settled', async ({
+    page,
+    api,
+  }) => {
+    const { call, screen } = await startTypedCall(page, api, {
+      scenarioId: TEAMS,
+      mode: 'guided',
+      overrides: CALM,
+    });
+    await converse(screen, [FIXED[0] as string]);
+    // A goodbye with no outcome behind it is not a close: the call goes on until the trainee ends it.
+    await sendTyped(screen, GOODBYE);
+    await expect(screen.turns).toHaveCount(5);
+    await expect(page).toHaveURL(new RegExp(`/calls/${call.id}`));
+    await expect(screen.endDialog).toHaveCount(0);
+    await expect(page.getByText(/Outcome reached/)).toHaveCount(0);
+    await screen.endCall.click();
+    await expect(screen.endDialog).toBeVisible();
+    await expect(screen.closing.stands).toHaveText('Where it stands: Not agreed yet');
   });
 });
 

@@ -583,3 +583,73 @@ describe('ending the call', () => {
     expect(server.endCalls).toBe(1);
   });
 });
+
+describe('when the customer closes the call', () => {
+  const GOODBYE = 'The customer closed the call. Preparing your review.';
+
+  it('ends a typed call by itself once the reply that closes it is in, and opens the report once', async () => {
+    const server = new FakeServer();
+    const { onEnded } = await mountScreen({ server });
+    await press('Start text call');
+
+    // An outcome is not an ending: the call goes on until the customer has closed it.
+    server.progress = { outcome: 'agreed-next-step', closed: false };
+    await typeAndSend('I will own this and call you by 3 PM.');
+    expect(server.endCalls).toBe(0);
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    server.progress = { outcome: 'agreed-next-step', closed: true };
+    await typeAndSend('Thank you, goodbye.');
+    await flush();
+    expect(server.endCalls).toBe(1);
+    expect(onEnded).toHaveBeenCalledExactlyOnceWith(SESSION_ID);
+    // The same call-ended moment as End and review, which says why the call ended.
+    const moment = screen.getByRole('dialog', { name: 'Ending and preparing your review' });
+    expect(moment.querySelector('[role="status"][aria-live="polite"]')).toHaveTextContent(GOODBYE);
+    expect(within(moment).getByText('Call ended')).toBeInTheDocument();
+  });
+
+  it('waits for the customer to finish saying goodbye before it ends a spoken call', async () => {
+    const server = new FakeServer();
+    const { onEnded } = await mountScreen({ server });
+    await press('Start voice call');
+    await act(async () => env.element.latest().finish());
+    await advance(400);
+
+    server.progress = { outcome: 'resolved', closed: true };
+    env.audio.analyserRms = 0.3;
+    await act(async () => env.audio.speakSentence());
+    await flush();
+    // Their goodbye is playing: the call is closed, and nothing cuts it off.
+    expect(status()).toBe('Customer speaking');
+    await advance(3000);
+    expect(status()).toBe('Customer speaking');
+    expect(server.endCalls).toBe(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await act(async () => env.element.latest().finish());
+    await flush();
+    expect(server.endCalls).toBe(1);
+    expect(onEnded).toHaveBeenCalledExactlyOnceWith(SESSION_ID);
+    expect(
+      screen.getByRole('dialog', { name: 'Ending and preparing your review' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the trainee’s own End call as it was: it asks first, and says nothing of the customer closing it', async () => {
+    const server = new FakeServer();
+    const { onEnded } = await mountScreen({ server });
+    await press('Start text call');
+    server.progress = { outcome: 'agreed-next-step', closed: false };
+    await typeAndSend('I will call you by 3 PM.');
+    await press('End call');
+    expect(screen.getByRole('dialog', { name: 'End the call?' })).toBeInTheDocument();
+    expect(server.endCalls).toBe(0);
+    await press('End and review');
+    expect(server.endCalls).toBe(1);
+    expect(onEnded).toHaveBeenCalledExactlyOnceWith(SESSION_ID);
+    const moment = screen.getByRole('dialog', { name: 'Ending and preparing your review' });
+    expect(moment.textContent).not.toContain(GOODBYE);
+  });
+});
